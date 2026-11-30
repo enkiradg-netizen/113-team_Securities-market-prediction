@@ -17,12 +17,13 @@ python sandbox/Vladislav/30.11.26/consolidation_detector/build_dataset.py \
 `transactions`, `trade_date`, `atr_30`, `atr_30_pct`, `std_30_pct` (если их нет, ATR/STD считаются по дневным барам из того же файла).
 Выход — одна строка на консолидацию с выходом. `--keep-open` оставит консолидации без выхода (target = NaN), `.csv` в `--out` — сохранение в CSV.
 
-Из Python:
+Из Jupyter-ноутбука — пример с пояснениями в `../run_from_jupyter.ipynb`. Коротко:
 
 ```python
 import sys; sys.path.append("sandbox/Vladislav/30.11.26")
-from consolidation_detector import DetectorParams, detect_zones, daily_trend
-zones, funnel = detect_zones(df, DetectorParams(), daily_trend(df))   # df — бары, отсортированные по времени
+from consolidation_detector.build_dataset import read_bars, build
+bars = read_bars("data/features/futures/ES_15min/ES_15min_features.parquet")   # путь от корня репозитория
+data, funnel = build(bars, "ES")                                              # датасет: признаки + target
 ```
 
 ## Как находится консолидация

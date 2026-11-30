@@ -6,7 +6,7 @@
   готовый датасет для обучения модели. Обучена первая модель.
 - **Что получилось.** Из 10 консолидаций, размеченных вручную, детектор находит 9. На 15-минутках — около 16 консолидаций
   в месяц на инструмент. Первая модель угадывает направление выхода лучше монетки.
-- **Как запустить** — одной командой, см. [ниже](#как-запустить).
+- **Как запустить** — из Jupyter-ноутбука или одной командой в терминале, см. [ниже](#как-запустить).
 
 ## Что такое консолидация
 
@@ -75,6 +75,48 @@
 
 ## Как запустить
 
+### Какие файлы подавать
+
+**Один файл = один инструмент на 15-минутках.** В репозитории они лежат в папке `data/` (её нет в git — у каждого своя копия):
+
+```
+data/features/futures/ES_15min/ES_15min_features.parquet
+data/features/futures/GC_15min/GC_15min_features.parquet
+...
+```
+
+Можно подать и свой файл `.csv` или `.parquet`:
+
+| Колонка | Обязательна | Что это |
+|---|---|---|
+| `time` | да | время начала бара, UTC |
+| `open`, `high`, `low`, `close` | да | цены бара |
+| `volume` | да | объём |
+| `transactions` | желательно | число сделок в баре |
+| `trade_date` | желательно | торговая дата (для дневного тренда) |
+| `atr_30`, `atr_30_pct`, `std_30_pct` | желательно | дневная волатильность (если нет — посчитается из этого же файла) |
+
+### Из Jupyter-ноутбука
+
+Готовый пример с результатами — **[run_from_jupyter.ipynb](run_from_jupyter.ipynb)**: открыть и запустить ячейки сверху вниз.
+В нём: один инструмент, сохранение, все инструменты сразу, свой CSV, разделение на признаки и таргет. Коротко:
+
+```python
+import sys
+from pathlib import Path
+
+# корень репозитория — первая папка вверх, где есть sandbox
+ROOT = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / "sandbox").is_dir())
+sys.path.append(str(ROOT / "sandbox/Vladislav/30.11.26"))
+from consolidation_detector.build_dataset import read_bars, build
+
+bars = read_bars(ROOT / "data/features/futures/ES_15min/ES_15min_features.parquet")   # файл баров
+data, funnel = build(bars, "ES")                                                      # датасет
+data.to_parquet(ROOT / "data/ES_consolidations.parquet")                              # сохранить
+```
+
+### Из терминала
+
 Из корня репозитория:
 
 ```bash
@@ -84,8 +126,8 @@ python sandbox/Vladislav/30.11.26/consolidation_detector/build_dataset.py \
        --out data/datasets/consolidations/ES_15min_consolidations_v3.2.parquet
 ```
 
-Вместо ES можно указать файл любого инструмента на 15 минутах. Если указать `.csv` в `--out`, сохранит в CSV.
-Подробно о правилах и всех колонках — в [consolidation_detector/README.md](consolidation_detector/README.md).
+`--input` — файл баров, `--out` — куда сохранить (`.parquet` или `.csv`). Подробно о правилах и всех колонках —
+в [consolidation_detector/README.md](consolidation_detector/README.md).
 
 ## Что дальше
 
@@ -100,6 +142,7 @@ python sandbox/Vladislav/30.11.26/consolidation_detector/build_dataset.py \
 ```
 30.11.26/
 ├── README.md                  ← этот файл
+├── run_from_jupyter.ipynb     ← пример запуска из Jupyter
 ├── consolidation_detector/    ← детектор v3.2 и сборка датасета
 │   ├── build_dataset.py       ← запуск: файл баров → датасет
 │   ├── detector.py            ← правила поиска консолидаций
