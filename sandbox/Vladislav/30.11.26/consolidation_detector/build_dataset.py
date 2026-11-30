@@ -21,7 +21,9 @@ from consolidation_detector import __version__, DetectorParams, detect_zones, da
 META = ["p1_kind", "scale", "box_lo", "box_hi", "duration", "label"]          # описание зоны; остальное — признаки
 
 
-def read_bars(path: Path) -> pd.DataFrame:
+def read_bars(path) -> pd.DataFrame:
+    """Читает бары из .parquet или .csv (путь строкой или Path), сортирует по времени, убирает повторы."""
+    path = Path(path)
     df = pd.read_parquet(path) if path.suffix == ".parquet" else pd.read_csv(path)
     need = {"time", "open", "high", "low", "close", "volume"}
     if not need <= set(df.columns):
