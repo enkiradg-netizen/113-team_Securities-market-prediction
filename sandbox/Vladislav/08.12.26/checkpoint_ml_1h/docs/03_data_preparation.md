@@ -1,41 +1,65 @@
-# Подготовка данных: от контрактов до общего датасета (1H)
+# Подготовка данных: от сырых баров до общего датасета (1H)
 
 Цепочка для каждого участника:
 
 ```
-папка с контрактами 1H  →  prepare_dataset.py  →  <SYM>_1hour_consolidations_v3.2.parquet
-                                                    (+ склеенный ряд и таблица переходов)
-все <SYM>_1hour_*.parquet  →  merge_datasets.py  →  all_1hour_consolidations_v3.2.parquet  →  исследование
+raw_data_here/  →  prepare_dataset.py  →  datasets/<SYM>_1hour_consolidations_v3.2.parquet
+(сырые бары 1H)     (склейка + детектор)   (+ склеенный ряд и таблица переходов)
+datasets/<SYM>_1hour_*.parquet  →  merge_datasets.py  →  datasets/all_1hour_consolidations_v3.2.parquet  →  исследование
 ```
 
 Папка `checkpoint_ml_1h` самодостаточна: её можно скачать отдельно, скрипты ищут и сохраняют файлы внутри неё.
 Все команды запускаются **из папки `checkpoint_ml_1h`**. Нужны Python 3.10+ и `pip install -r requirements.txt`.
 
-## 1. Что подавать на вход
+## 1. Куда класть сырые данные: `raw_data_here/`
 
-Папка **одного фьючерса** с часовыми барами (1H) **по контрактам**, один файл на контракт. Формат такой, как отдаёт
-Massive, и такой же, как в `data/raw/futures/bars/1hour/<код>/` на общем диске команды (дальше эта папка
-обозначается `<бары_1H>`):
+Сырые часовые бары (1H) участник кладёт в папку **`raw_data_here/`** внутри `checkpoint_ml_1h`. Подходят два вида,
+можно класть оба сразу и сразу несколько фьючерсов.
+
+**Вид А — не склеенные контракты.** Подпапка на фьючерс, внутри по файлу на контракт (как отдаёт Massive):
 
 ```
-data/raw/futures/bars/1hour/ES/
-    ESZ1.csv  ESH2.csv  ESM2.csv  ESU2.csv  ...  ESZ6.csv
+raw_data_here/
+├── CL/   CLZ1.csv  CLF2.csv  CLG2.csv  ...
+└── NG/   NGZ1.csv  NGF2.csv  ...
 ```
-
-Колонки файла (`.csv` или `.parquet`):
 
 | Колонка | Что это |
 |---|---|
-| `ticker` | тикер контракта, например `ESH2` |
+| `ticker` | тикер контракта, например `CLZ1` |
 | `window_start` | начало бара, наносекунды UTC (можно вместо неё колонку `time`) |
 | `session_end_date` | торговая дата сессии, `ГГГГ-ММ-ДД` |
 | `open`, `high`, `low`, `close` | цены |
 | `volume` | объём, контрактов |
 | `transactions` | число сделок (желательно; без неё признаки сделок будут пустыми) |
 
-- Имя папки = код фьючерса (`ES`, `GC`, `6J`, `ZN`, …). Если папка названа иначе, укажите `--symbol`.
-- Имя файла = тикер контракта: `<код><буква месяца><год>`, например `ESH2`, `NKDH27`.
+- Имя подпапки = код фьючерса (`CL`, `6J`, `ZN`, …).
+- Имя файла = тикер контракта: `<код><буква месяца><год>`, например `CLZ1`, `NKDH27`.
 - Пустые файлы (контракт ещё не торговался) пропускаются.
+
+**Вид Б — уже склеенный ряд.** Один файл на фьючерс прямо в `raw_data_here/`:
+
+```
+raw_data_here/
+├── CL_1hour.csv
+└── NG_1hour.parquet
+```
+
+- Имя файла начинается с кода фьючерса и подчёркивания: `CL_1hour.csv`, `ZN_1h.parquet`.
+- Обязательные колонки: `time`, `open`, `high`, `low`, `close`, `volume`. Желательно: `transactions` и `trade_date`
+  (торговая дата сессии; без неё дни считаются по дате Нью-Йорка).
+- `time` — начало бара в UTC: строкой или числом (секунды, миллисекунды, наносекунды). Регистр названий колонок не важен
+  (подходит, например, выгрузка из TradingView с колонками `Time, Open, High, Low, Close, Volume`).
+- Склейку такого ряда скрипт не трогает — проверьте, что разрывы на переходах между контрактами убраны (back-adjust).
+
+**Для обоих видов:**
+- таймфрейм — 1H; бары мельче часа (например, 15 минут) скрипт сам соберёт в 1H, крупнее часа не подойдут;
+- период — желательно 15.11.2021–30.09.2026, как у остальных участников;
+- содержимое `raw_data_here/` в Git не попадает (там свой `.gitignore`), в репозиторий уходят только готовые датасеты.
+
+Откуда взять данные: у каждого участника они уже скачаны на его компьютер. В репозитории команды бары по контрактам
+можно получить с общего диска (`python -m src.data.get_data raw/futures/bars` из корня репозитория → `data/raw/futures/bars/1hour/`)
+и скопировать нужные подпапки в `raw_data_here/`.
 
 ## 2. Склейка контрактов
 
@@ -70,16 +94,17 @@ data/raw/futures/bars/1hour/ES/
 ## 3. Запуск
 
 ```bash
+# всё, что лежит в raw_data_here/ (обычный случай)
+python detector/prepare_dataset.py
+
 # один фьючерс
-python detector/prepare_dataset.py --input <бары_1H>/ES
+python detector/prepare_dataset.py --input raw_data_here/CL
 
-# все фьючерсы сразу: папка, внутри которой по подпапке на фьючерс
-python detector/prepare_dataset.py --input <бары_1H>
-
-# другой фьючерс с нестандартными месяцами и своей папкой вывода
-python detector/prepare_dataset.py --input path/to/ZN --roll-months HMUZ --out path/to/datasets
+# данные в другом месте, фьючерс не из проекта — со своими торгуемыми месяцами
+python detector/prepare_dataset.py --input путь/к/XX --roll-months HMUZ
 ```
 
+Торгуемые месяцы для склейки всех 34 фьючерсов проекта зашиты в скрипт; `--roll-months` нужен только для новых.
 Один фьючерс за 5 лет обрабатывается за 1–2 секунды.
 
 ## 4. Что получается и куда сохраняется
@@ -90,22 +115,17 @@ python detector/prepare_dataset.py --input path/to/ZN --roll-months HMUZ --out p
 |---|---|
 | `<SYM>_1hour_consolidations_v3.2.parquet` | **датасет**: одна строка — одна консолидация с выходом, 40 признаков, `target` |
 | `continuous/<SYM>_1hour_continuous.parquet` | склеенный ряд 1H: `time`, `trade_date`, `contract`, OHLC, `volume`, `transactions`, `factor` |
-| `continuous/<SYM>_rolls.csv` | переходы: дата, с какого на какой контракт, коэффициент, разрыв в % |
+| `continuous/<SYM>_rolls.csv` | переходы: дата, с какого на какой контракт, коэффициент, разрыв в % (только для вида А) |
 
 **Имя файла датасета фиксированное**: `<код>_1hour_consolidations_v3.2.parquet`. По нему его находят
 `merge_datasets.py` и ноутбук. Настоящая цена контракта = цена в склеенном ряду / `factor`.
 
-Если склеенный ряд 1H уже есть, датасет можно собрать без склейки:
-
-```bash
-python detector/consolidation_detector/build_dataset.py --input ES_1hour.parquet --symbol ES \
-       --out datasets/ES_1hour_consolidations_v3.2.parquet
-```
-
 ## 5. Общий датасет
 
-1. Каждый участник запускает `prepare_dataset.py` на своих фьючерсах (распределение групп — в `config/instruments.yaml` репозитория, раздел `team`).
-2. Готовые `<SYM>_1hour_consolidations_v3.2.parquet` кладутся в одну папку, по умолчанию `datasets/`.
+1. Каждый участник кладёт свои сырые данные в `raw_data_here/` и запускает `prepare_dataset.py`
+   (распределение групп — в `config/instruments.yaml` репозитория, раздел `team`).
+2. Готовые `<SYM>_1hour_consolidations_v3.2.parquet` всех участников собираются в одной папке `datasets/`
+   (там уже лежат датасеты индексов и металлов).
 3. Объединение:
 
 ```bash

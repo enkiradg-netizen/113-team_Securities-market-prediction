@@ -10,9 +10,10 @@
 checkpoint_ml_1h/
 ├── README.md                     ← этот файл
 ├── requirements.txt
+├── raw_data_here/                ← сюда кладутся сырые бары 1H (контракты или склеенный ряд), в Git не попадают
 ├── detector/                     ← детектор и все скрипты к нему
 │   ├── consolidation_detector/   ← пакет детектора v3.2 (уровни, точки 1-2-3, ЛП/СЛП, выход, признаки)
-│   ├── prepare_dataset.py        ← папка с контрактами 1H → склейка → датасет консолидаций
+│   ├── prepare_dataset.py        ← raw_data_here → склейка контрактов → датасет консолидаций
 │   ├── merge_datasets.py         ← датасеты всех инструментов → один общий
 │   └── plot_consolidations.py    ← снимки консолидаций для визуальной проверки
 ├── docs/                         ← описания, по теме на документ
@@ -32,17 +33,18 @@ checkpoint_ml_1h/
 ## Как воспроизвести
 
 Папка самодостаточна: её можно скачать отдельно, все скрипты и ноутбук ищут файлы внутри неё. Команды запускаются
-**из папки `checkpoint_ml_1h`**. `<бары_1H>` — папка с часовыми барами по контрактам (по подпапке на фьючерс: `ES/ESH2.csv`, …).
+**из папки `checkpoint_ml_1h`**. Сырые часовые бары кладутся в `raw_data_here/` — как именно, написано в
+`raw_data_here/README.md`: подпапка с контрактами на фьючерс или один уже склеенный файл на фьючерс.
 
 ```bash
 pip install -r requirements.txt
-python detector/prepare_dataset.py --input <бары_1H>   # склейка + датасеты
-python detector/merge_datasets.py                                        # общий датасет
+python detector/prepare_dataset.py   # raw_data_here → склейка + датасеты
+python detector/merge_datasets.py    # общий датасет
 jupyter nbconvert --to notebook --execute --inplace notebooks/checkpoint_ml_1h.ipynb
 ```
 
-Бары по контрактам лежат на общем диске команды (в репозитории — `data/raw/futures/bars/1hour/`,
-скачиваются командой `python -m src.data.get_data raw/futures/bars` из корня репозитория).
+В `datasets/` уже лежат датасеты 10 фьючерсов (индексы и металлы), поэтому ноутбук запускается сразу; новые
+датасеты добавляются рядом и попадают в общий после `merge_datasets.py`.
 
 ## Требования чекпойнта и где они выполнены
 
