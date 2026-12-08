@@ -120,22 +120,29 @@ python detector/prepare_dataset.py --input путь/к/XX --roll-months HMUZ
 **Имя файла датасета фиксированное**: `<код>_1hour_consolidations_v3.2.parquet`. По нему его находят
 `merge_datasets.py` и ноутбук. Настоящая цена контракта = цена в склеенном ряду / `factor`.
 
-## 5. Общий датасет
+## 5. Датасет участника и общий датасет
 
-1. Каждый участник кладёт свои сырые данные в `raw_data_here/` и запускает `prepare_dataset.py`
-   (распределение групп — в `config/instruments.yaml` репозитория, раздел `team`).
-2. Готовые `<SYM>_1hour_consolidations_v3.2.parquet` всех участников собираются в одной папке `datasets/`
-   (там уже лежат датасеты индексов и металлов).
-3. Объединение:
+**Сначала у каждого участника — свой датасет только по его фьючерсам:**
 
 ```bash
-python detector/merge_datasets.py
-# → datasets/all_1hour_consolidations_v3.2.parquet
+python detector/prepare_dataset.py --name iura
+# → datasets/iura_1hour_consolidations_v3.2.parquet  (все фьючерсы участника в одном файле)
+#   + datasets/<КОД>_1hour_consolidations_v3.2.parquet по каждому фьючерсу
+```
+
+Анализ моделей на этом датасете — копия ноутбука с `DATASET_FILE = 'iura_1hour_consolidations_v3.2.parquet'`
+в первой ячейке кода (подробно — `Ai_helper/AI_GUIDE.md`, шаг 3).
+
+**Потом, отдельным этапом, — общий датасет.** Файлы всех участников собираются в одну папку `datasets/` и объединяются:
+
+```bash
+python detector/merge_datasets.py                                   # все фьючерсы → all_1hour_consolidations_v3.2.parquet
+python detector/merge_datasets.py --symbols CL NG BZ --name energy  # выборочно → energy_1hour_consolidations_v3.2.parquet
 ```
 
 Скрипт добавляет колонку `group` (indices, metals, currencies, bonds, energy, agriculture), сортирует строки
-по моменту формирования и печатает сводку по инструментам. На этом файле работает ноутбук и будет работать
-глобальное исследование.
+по моменту формирования и печатает сводку. Распределение фьючерсов по участникам — в `config/instruments.yaml`
+репозитория, раздел `team`.
 
 Чтобы датасеты разных участников были сопоставимы, у всех должны совпадать:
 - период данных — 15.11.2021–30.09.2026;

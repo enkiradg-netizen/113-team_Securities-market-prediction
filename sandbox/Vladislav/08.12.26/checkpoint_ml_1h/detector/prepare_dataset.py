@@ -18,8 +18,10 @@
        <SYM>_1hour_consolidations_v3.2.parquet       — датасет (одна строка = одна консолидация с выходом)
        continuous/<SYM>_1hour_continuous.parquet     — склеенный ряд 1H
        continuous/<SYM>_rolls.csv                    — переходы между контрактами (только для вида А)
+       <name>_1hour_consolidations_v3.2.parquet      — с --name: датасет участника, все его фьючерсы в одном файле
 
 Запуск из папки checkpoint_ml_1h:
+    python detector/prepare_dataset.py --name iura           # всё из raw_data_here/ + датасет участника iura_1hour_...
     python detector/prepare_dataset.py                       # всё, что лежит в raw_data_here/
     python detector/prepare_dataset.py --input raw_data_here/ES          # один фьючерс
     python detector/prepare_dataset.py --input путь/к/другой/папке        # данные из другого места
@@ -36,6 +38,7 @@ import pandas as pd
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from consolidation_detector.build_dataset import build          # noqa: E402
+from merge_datasets import combine                              # noqa: E402
 
 DEFAULT_IN = HERE.parent / "raw_data_here"
 DEFAULT_OUT = HERE.parent / "datasets"
@@ -216,6 +219,8 @@ def main():
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT, help=f"куда сохранять (по умолчанию {DEFAULT_OUT})")
     ap.add_argument("--symbol", help="код фьючерса, если имя папки/файла другое (только для одного фьючерса)")
     ap.add_argument("--roll-months", help="торгуемые месяцы для склейки фьючерса не из проекта, например HMUZ")
+    ap.add_argument("--name", help="имя участника (vlad, enkira, sasha, iura): обработанные фьючерсы дополнительно "
+                                   "собираются в его датасет <name>_1hour_consolidations_v3.2.parquet")
     a = ap.parse_args()
     src = a.input
     if src.is_file():
@@ -228,11 +233,15 @@ def main():
     if not jobs:
         raise SystemExit(f"в {src} нет данных: положите туда подпапки с контрактами или склеенные файлы (см. raw_data_here/README.md)")
     one = len(jobs) == 1
+    done = []
     for kind, p in jobs:
         if kind == "contracts":
-            prepare(p, a.out, a.symbol if one else None, a.roll_months if one else None)
+            data = prepare(p, a.out, a.symbol if one else None, a.roll_months if one else None)
         else:
-            prepare_stitched(p, a.out, a.symbol if one else None)
+            data = prepare_stitched(p, a.out, a.symbol if one else None)
+        done.append(data["symbol"].iloc[0] if len(data) else None)
+    if a.name:
+        combine(a.out, [s for s in done if s], a.name)       # датасет участника: только его фьючерсы
 
 
 if __name__ == "__main__":
