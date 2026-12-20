@@ -15,13 +15,6 @@ def test_forward_requires_authentication() -> None:
     assert response.headers["WWW-Authenticate"] == "Bearer"
 
 
-def test_placeholder_never_accepts_an_arbitrary_token() -> None:
-    with TestClient(create_app()) as client:
-        response = client.post("/forward", json=REQUEST, headers={"Authorization": "Bearer fake"})
-    assert response.status_code == 503
-    assert "fake" not in response.text
-
-
 class ExamplePredictor:
     def predict(self, request: PredictionRequest) -> PredictionResult:
         return PredictionResult(
@@ -39,6 +32,18 @@ class MemoryHistory:
 
     def save(self, user_id: int, result: PredictionResult) -> None:
         self.records.append((user_id, result))
+
+
+def test_placeholder_never_accepts_an_arbitrary_token() -> None:
+    app = create_app()
+    history = MemoryHistory()
+    app.dependency_overrides[get_predictor] = lambda: ExamplePredictor()
+    app.dependency_overrides[get_history_writer] = lambda: history
+    with TestClient(app) as client:
+        response = client.post("/forward", json=REQUEST, headers={"Authorization": "Bearer fake"})
+    assert response.status_code == 503
+    assert "fake" not in response.text
+    assert not history.records
 
 
 def test_forward_saves_only_valid_predictions_for_authenticated_user() -> None:
