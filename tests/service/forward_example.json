@@ -1,0 +1,13 @@
+{
+  "request": {
+    "model_id": "logreg-v1",
+    "zone_id": "CL-202608302200"
+  },
+  "response": {
+    "model_id": "logreg-v1",
+    "zone_id": "CL-202608302200",
+    "symbol": "CL",
+    "direction": "long",
+    "probability_long": 0.8139
+  }
+}

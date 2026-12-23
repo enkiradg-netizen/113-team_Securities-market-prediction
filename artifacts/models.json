@@ -1,0 +1,29 @@
+{
+  "train": {
+    "zones": 6136,
+    "first_day": "2022-01-03",
+    "last_day": "2025-04-16"
+  },
+  "test": {
+    "zones": 2735,
+    "first_day": "2025-04-17",
+    "last_day": "2026-09-30"
+  },
+  "rule_roc_auc": 0.6632,
+  "models": [
+    {
+      "model_id": "logreg-v1",
+      "name": "Логистическая регрессия с L1",
+      "features": 37,
+      "roc_auc": 0.6632,
+      "log_loss": 0.6473
+    },
+    {
+      "model_id": "boosting-v1",
+      "name": "Градиентный бустинг",
+      "features": 37,
+      "roc_auc": 0.6653,
+      "log_loss": 0.6494
+    }
+  ]
+}
