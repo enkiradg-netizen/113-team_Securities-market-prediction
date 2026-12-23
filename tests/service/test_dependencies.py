@@ -1,5 +1,8 @@
+from pathlib import Path
+
 from fastapi.testclient import TestClient
 
+from src.service.core.config import Settings, get_settings
 from src.service.core.dependencies import get_current_user, get_history_writer, get_predictor
 from src.service.main import create_app
 from src.service.schemas.prediction import PredictionRequest, PredictionResult
@@ -72,8 +75,9 @@ def test_forward_saves_only_valid_predictions_for_authenticated_user() -> None:
         assert independent.post("/forward", json=REQUEST).status_code == 401
 
 
-def test_unavailable_components_do_not_return_a_prediction() -> None:
+def test_unavailable_components_do_not_return_a_prediction(tmp_path: Path) -> None:
     app = create_app()
+    app.dependency_overrides[get_settings] = lambda: Settings(model_dir=tmp_path)
     app.dependency_overrides[get_current_user] = lambda: CurrentUser(id=7, username="tester")
     with TestClient(app) as client:
         assert client.post("/forward", json=REQUEST).status_code == 503

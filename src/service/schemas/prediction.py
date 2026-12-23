@@ -11,7 +11,7 @@ class PredictionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     model_id: Identifier = Field(examples=["logreg-v1"])
-    zone_id: Identifier = Field(examples=["ZC-202609291200"])
+    zone_id: Identifier = Field(examples=["CL-202608302200"])
 
 
 class PredictionResult(BaseModel):

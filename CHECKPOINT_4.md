@@ -53,11 +53,17 @@ uv sync --locked
 Закоммитьте изменения. Если в общую ветку уже вошли другие PR, выполните в своей ветке `git fetch origin` и `git merge origin/checkpoint_4`. Затем проверьте код и отправьте ветку на GitHub.
 
 ```bash
-uv run ruff check src/service tests/service
-uv run mypy src/service tests/service
-uv run python -m pytest tests/service -q
+uv sync --locked
+uv run --locked ruff check
+uv run --locked ruff format --check
+uv run --locked mypy
+uv run --locked python -m pytest -q
 git push -u origin HEAD
 ```
+
+Ruff и mypy проверяют `src/service/`, `src/models/` и `tests/`. Для автоматического форматирования запустите `uv run --locked ruff format`, проверьте изменения и добавьте их в коммит.
+
+[GitHub Actions](.github/workflows/code-quality.yml) повторяет проверки при создании и обновлении PR в `checkpoint_4` или `main`, а также после отправки изменений в эти ветки. В разделе **Checks** вашего PR откройте **Python checks** и посмотрите вывод каждого шага. После исправления ошибок отправьте новый коммит в ту же ветку.
 
 1. **Каждый** открывает PR из своей ветки в `checkpoint_4` и описывает, как проверить результат. После ревью PR можно вливать.
 2. **Саша** проверяет общую сборку через Docker Compose, тесты и линтеры. Открывает один итоговый PR **`checkpoint_4 → main`**, указывает состав и вклад команды, проверяет доступ и отправляет ссылку проверяющим.
