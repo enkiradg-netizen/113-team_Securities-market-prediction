@@ -30,6 +30,7 @@ def no_personal_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Тесты не должны видеть .env разработчика и писать в его базу."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("MODEL_DIR", str(ROOT / "artifacts"))  # рабочая папка теперь другая
 
 
 @pytest.fixture(scope="session")
