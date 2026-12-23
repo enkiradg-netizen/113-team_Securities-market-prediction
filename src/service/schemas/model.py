@@ -27,4 +27,4 @@ class ModelsInfo(BaseModel):
     rule_roc_auc: float = Field(
         description="ROC-AUC простого правила: чем выше цена в диапазоне, тем вероятнее Long"
     )
-    models: list[ModelCard]
+    models: list[ModelCard] = Field(min_length=1)

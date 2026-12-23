@@ -2,13 +2,15 @@
 
 import json
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
-import joblib  # type: ignore[import-untyped]
+import joblib
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
+from src.models.exit_side import TRAIN_START
 from src.service.core.config import Settings, get_settings
 from src.service.core.dependencies import get_current_user, get_history_writer
 from src.service.main import create_app
@@ -94,8 +96,30 @@ def test_bad_model_files_are_503(history: MemoryHistory, tmp_path: Path, problem
     assert not history.records
 
 
+@pytest.mark.parametrize(
+    "spoil",
+    [
+        pytest.param(lambda zones: zones.drop(columns="close_pos"), id="no_feature"),
+        pytest.param(lambda zones: zones.drop(columns="symbol"), id="no_symbol"),
+        pytest.param(lambda zones: zones.assign(symbol=""), id="empty_symbol"),
+        pytest.param(lambda zones: zones.assign(close_pos=float("nan")), id="empty_feature"),
+        pytest.param(lambda zones: pd.concat([zones, zones.tail(1)]), id="repeated_zone"),
+    ],
+)
+def test_zones_that_do_not_fit_models_are_503(
+    history: MemoryHistory, tmp_path: Path, spoil: Callable[[pd.DataFrame], pd.DataFrame]
+) -> None:
+    """Таблица читается, но прогноз по ней посчитать нельзя."""
+    shutil.copytree(ARTIFACTS, tmp_path, dirs_exist_ok=True)
+    spoil(pd.read_parquet(ARTIFACTS / "zones.parquet")).to_parquet(tmp_path / "zones.parquet")
+    client = make_client(history, tmp_path)
+    assert client.post("/forward", json=EXAMPLE["request"]).status_code == 503
+    assert not history.records
+
+
 def test_zones_are_new_for_models_and_have_no_answer() -> None:
     predictor = load_predictor(ARTIFACTS)
+    assert predictor.info.train.first_day >= TRAIN_START.date()
     assert predictor.zones["formed_time"].min().date() >= predictor.info.train.last_day
     assert len(predictor.zones) == predictor.info.test.zones
     known_later = {"target", "label", "exit_time", "duration"}

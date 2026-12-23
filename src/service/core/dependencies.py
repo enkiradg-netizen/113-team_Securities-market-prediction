@@ -24,7 +24,7 @@ def get_current_user(
 def get_predictor(settings: Annotated[Settings, Depends(get_settings)]) -> ZonePredictor:
     try:
         return load_predictor(settings.model_dir)
-    except Exception as error:  # файла нет или он не читается
+    except Exception as error:  # файлов нет, они не читаются или не подходят друг к другу
         logger.exception("Не удалось загрузить модели из папки %s", settings.model_dir)
         raise HTTPException(status_code=503, detail="Модели не загрузились") from error
 

@@ -16,9 +16,11 @@
 import argparse
 import json
 from pathlib import Path
+from typing import TypedDict
 
 import joblib
 import pandas as pd
+from sklearn.base import BaseEstimator
 from sklearn.metrics import log_loss, roc_auc_score
 
 from src.models.exit_side import FEATURES, load_zones, make_models, split_by_time
@@ -27,7 +29,13 @@ DATASET = Path("sandbox/Vladislav/10.12.26/datasets/total_1hour_consolidations_v
 OUT_DIR = Path("artifacts")
 
 
-def period(zones: pd.DataFrame) -> dict:
+class Period(TypedDict):
+    zones: int
+    first_day: str
+    last_day: str
+
+
+def period(zones: pd.DataFrame) -> Period:
     """Сколько консолидаций в выборке и за какие даты."""
     formed = zones["formed_time"]
     return {
@@ -37,7 +45,7 @@ def period(zones: pd.DataFrame) -> dict:
     }
 
 
-def quality(model, test_zones: pd.DataFrame) -> dict:
+def quality(model: BaseEstimator, test_zones: pd.DataFrame) -> dict[str, float]:
     """Качество модели на тесте."""
     answer = test_zones["target"]
     probability = model.predict_proba(test_zones[FEATURES])[:, 1]

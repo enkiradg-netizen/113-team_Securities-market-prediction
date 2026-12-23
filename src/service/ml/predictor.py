@@ -8,7 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-import joblib  # type: ignore[import-untyped]
+import joblib
 import pandas as pd
 
 from src.service.core.contracts import NotFoundError
@@ -27,6 +27,27 @@ class ZonePredictor:
             for card in self.info.models
         }
         self.zones = pd.read_parquet(model_dir / "zones.parquet").set_index("zone_id")
+        self._check_zones()
+
+    def _check_zones(self) -> None:
+        """
+        Проверяет, что таблица консолидаций подходит к моделям.
+
+        Если не подходит, это видно сразу при загрузке, а не на первом прогнозе.
+        """
+        needed = {"symbol"}
+        for model in self.models.values():
+            needed |= set(model.feature_names_in_)
+        missing = needed - set(self.zones.columns)
+        if missing:
+            raise ValueError(f"В zones.parquet нет столбцов: {sorted(missing)}")
+        if self.zones.index.has_duplicates:
+            raise ValueError("В zones.parquet повторяются zone_id")
+        if self.zones["symbol"].fillna("").eq("").any():
+            raise ValueError("В zones.parquet есть консолидации без symbol")
+        # Пробный прогноз. Если в признаках пропуски или текст, ошибка будет здесь.
+        for model in self.models.values():
+            model.predict_proba(self.zones[model.feature_names_in_])
 
     def predict(self, request: PredictionRequest) -> PredictionResult:
         if request.model_id not in self.models:
