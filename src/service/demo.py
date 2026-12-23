@@ -6,9 +6,10 @@ from threading import Lock
 
 from fastapi import FastAPI
 
+from src.service.core.config import Settings, get_settings
 from src.service.core.dependencies import get_users
+from src.service.core.errors import UserExistsError
 from src.service.main import create_app
-from src.service.services.auth import UserExistsError
 
 
 @dataclass
@@ -43,8 +44,14 @@ class MemoryUsers:
             return user
 
 
+def _demo_settings() -> Settings:
+    # История и статистика демоверсии не должны обращаться к БД из окружения или .env.
+    return Settings(database_url=None)
+
+
 def create_demo_app() -> FastAPI:
     app = create_app()
     users = MemoryUsers()
+    app.dependency_overrides[get_settings] = _demo_settings
     app.dependency_overrides[get_users] = lambda: users
     return app

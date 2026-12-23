@@ -2,11 +2,14 @@ from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from secrets import token_hex
+from typing import Annotated
 
 import jwt
 import pytest
+from fastapi import Depends
 from fastapi.testclient import TestClient
 
+from src.service.core.config import Settings, get_settings
 from src.service.demo import MemoryUsers, create_demo_app
 from src.service.main import create_app
 from src.service.schemas.auth import Registration
@@ -23,7 +26,11 @@ def test_swagger_uses_token_endpoint_for_protected_routes() -> None:
         assert schema["paths"][path][method]["security"] == [{"OAuth2PasswordBearer": []}]
 
 
-def test_default_app_does_not_create_temporary_accounts() -> None:
+def test_default_app_does_not_create_temporary_accounts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
     with TestClient(create_app()) as client:
         assert client.post("/auth/register", json=CREDENTIALS).status_code == 503
 
@@ -53,6 +60,9 @@ def test_registration_stores_only_argon2_hash() -> None:
 
 
 def test_registration_login_and_me(client: TestClient, secret: str) -> None:
+    anonymous = client.get("/auth/me")
+    assert anonymous.status_code == 401
+    assert anonymous.headers["WWW-Authenticate"] == "Bearer"
     registered = client.post("/auth/register", json=CREDENTIALS)
     assert registered.status_code == 201
     user = registered.json()
@@ -85,6 +95,22 @@ def test_invalid_username(client: TestClient, username: str) -> None:
     response = client.post("/auth/register", json={**CREDENTIALS, "username": username})
     assert response.status_code == 422
     assert CREDENTIALS["password"] not in response.text
+
+
+@pytest.mark.parametrize("password", [" " * 8, "\t \n\u00a0" * 2])
+def test_registration_rejects_whitespace_only_password(client: TestClient, password: str) -> None:
+    response = client.post("/auth/register", json={**CREDENTIALS, "password": password})
+    assert response.status_code == 422
+    error = response.json()["detail"][0]
+    assert error["loc"] == ["body", "password"]
+    assert "input" not in error
+
+
+def test_password_preserves_leading_and_trailing_spaces(client: TestClient) -> None:
+    credentials = {**CREDENTIALS, "password": " test passphrase 123 "}
+    assert client.post("/auth/register", json=credentials).status_code == 201
+    assert client.post("/auth/token", data=credentials).status_code == 200
+    assert client.post("/auth/token", data=CREDENTIALS).status_code == 401
 
 
 def test_validation_error_does_not_echo_password(client: TestClient) -> None:
@@ -127,6 +153,28 @@ def test_unconfigured_secret_fails_closed(
     assert client.post("/auth/token", data=CREDENTIALS).status_code == 503
     response = client.get("/auth/me", headers={"Authorization": "Bearer fake"})
     assert response.status_code == 503
+
+
+@pytest.mark.parametrize("source", ["environment", ".env"])
+def test_demo_ignores_database_url(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, source: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    url = "postgresql+psycopg://localhost/example"
+    if source == ".env":
+        monkeypatch.delenv("DATABASE_URL", raising=False)
+        (tmp_path / ".env").write_text(f"DATABASE_URL={url}\n", encoding="utf-8")
+    else:
+        monkeypatch.setenv("DATABASE_URL", url)
+    app = create_demo_app()
+
+    @app.get("/test/database-configured")
+    def database_configured(settings: Annotated[Settings, Depends(get_settings)]) -> bool:
+        return settings.database_url is not None
+
+    with TestClient(app) as client:
+        assert client.get("/test/database-configured").json() is False
+    assert get_settings().database_url is not None
 
 
 def test_demo_accounts_do_not_survive_restart(client: TestClient) -> None:

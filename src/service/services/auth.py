@@ -6,10 +6,6 @@ from src.service.schemas.auth import Registration
 from src.service.schemas.user import CurrentUser
 
 
-class UserExistsError(Exception):
-    """Имя уже занято."""
-
-
 class UserRecord(Protocol):
     id: int
     username: str
@@ -19,7 +15,9 @@ class UserRecord(Protocol):
 class UserStore(Protocol):
     def get(self, user_id: int) -> UserRecord | None: ...
     def get_by_username(self, username: str) -> UserRecord | None: ...
-    def create(self, username: str, password_hash: str) -> UserRecord: ...
+    def create(self, username: str, password_hash: str) -> UserRecord:
+        """При занятом имени вызвать UserExistsError из core.errors."""
+        ...
 
 
 def register_user(users: UserStore, data: Registration) -> CurrentUser:

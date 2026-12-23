@@ -5,10 +5,11 @@ from fastapi.security import OAuth2PasswordRequestForm
 
 from src.service.core.config import Settings, get_settings
 from src.service.core.dependencies import get_current_user, get_signing_key, get_users, unauthorized
+from src.service.core.errors import UserExistsError
 from src.service.core.security import create_access_token
 from src.service.schemas.auth import Registration, TokenResponse
 from src.service.schemas.user import CurrentUser
-from src.service.services.auth import UserExistsError, UserStore, authenticate, register_user
+from src.service.services.auth import UserStore, authenticate, register_user
 
 router = APIRouter(
     prefix="/auth",
