@@ -1,9 +1,12 @@
 from pathlib import Path
+from secrets import token_hex
 
+import pytest
 from fastapi.testclient import TestClient
 
 from src.service.core.config import Settings, get_settings
 from src.service.core.dependencies import get_current_user, get_history_writer, get_predictor
+from src.service.demo import create_demo_app
 from src.service.main import create_app
 from src.service.schemas.prediction import PredictionRequest, PredictionResult
 from src.service.schemas.user import CurrentUser
@@ -37,16 +40,36 @@ class MemoryHistory:
         self.records.append((user_id, result))
 
 
-def test_placeholder_never_accepts_an_arbitrary_token() -> None:
+def test_forward_rejects_an_invalid_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("JWT_SECRET", token_hex(32))
     app = create_app()
     history = MemoryHistory()
     app.dependency_overrides[get_predictor] = lambda: ExamplePredictor()
     app.dependency_overrides[get_history_writer] = lambda: history
     with TestClient(app) as client:
         response = client.post("/forward", json=REQUEST, headers={"Authorization": "Bearer fake"})
-    assert response.status_code == 503
+    assert response.status_code == 401
     assert "fake" not in response.text
     assert not history.records
+
+
+def test_forward_uses_the_user_from_the_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("JWT_SECRET", token_hex(32))
+    app = create_demo_app()
+    history = MemoryHistory()
+    app.dependency_overrides[get_predictor] = lambda: ExamplePredictor()
+    app.dependency_overrides[get_history_writer] = lambda: history
+    with TestClient(app) as client:
+        for username in ("anna", "boris"):
+            credentials = {"username": username, "password": "example for tests"}
+            user = client.post("/auth/register", json=credentials).json()
+            token = client.post("/auth/token", data=credentials).json()["access_token"]
+            headers = {"Authorization": f"Bearer {token}"}
+            response = client.post("/forward", headers=headers, json=REQUEST)
+            assert response.status_code == 200
+            assert history.records[-1][0] == user["id"]
+    assert len(history.records) == 2
+    assert history.records[0][0] != history.records[1][0]
 
 
 def test_forward_saves_only_valid_predictions_for_authenticated_user() -> None:

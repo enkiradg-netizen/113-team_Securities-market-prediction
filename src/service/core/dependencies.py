@@ -1,24 +1,60 @@
-"""Точки подключения компонентов. До интеграции доступ к прогнозам закрыт."""
+"""Зависимости маршрутов FastAPI."""
 
 import logging
 from typing import Annotated
 
+import jwt
 from fastapi import Depends, HTTPException
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.security import OAuth2PasswordBearer
 
 from src.service.core.config import Settings, get_settings
 from src.service.core.contracts import HistoryWriter
+from src.service.core.security import read_user_id
 from src.service.ml.predictor import ZonePredictor, load_predictor
 from src.service.schemas.user import CurrentUser
+from src.service.services.auth import UserStore
 
 logger = logging.getLogger(__name__)
-bearer = HTTPBearer(bearerFormat="JWT")
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/token")
+
+
+def get_users() -> UserStore:
+    raise HTTPException(status_code=503, detail="Хранилище пользователей ещё не подключено")
+
+
+def get_signing_key(settings: Annotated[Settings, Depends(get_settings)]) -> str:
+    key = settings.jwt_secret.get_secret_value() if settings.jwt_secret else ""
+    if len(key.strip().encode()) < 32:
+        raise HTTPException(status_code=503, detail="Не настроен ключ JWT")
+    return key
+
+
+def unauthorized() -> HTTPException:
+    return HTTPException(
+        status_code=401,
+        detail="Не удалось подтвердить учётные данные",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+def get_token_subject(
+    token: Annotated[str, Depends(oauth2_scheme)],
+    key: Annotated[str, Depends(get_signing_key)],
+) -> int:
+    try:
+        return read_user_id(token, key)
+    except (jwt.InvalidTokenError, ValueError, TypeError, OverflowError) as error:
+        raise unauthorized() from error
 
 
 def get_current_user(
-    token: Annotated[HTTPAuthorizationCredentials, Depends(bearer)],
+    user_id: Annotated[int, Depends(get_token_subject)],
+    users: Annotated[UserStore, Depends(get_users)],
 ) -> CurrentUser:
-    raise HTTPException(status_code=503, detail="Проверка JWT ещё не подключена")
+    user = users.get(user_id)
+    if user is None:
+        raise unauthorized()
+    return CurrentUser(id=user.id, username=user.username)
 
 
 def get_predictor(settings: Annotated[Settings, Depends(get_settings)]) -> ZonePredictor:
