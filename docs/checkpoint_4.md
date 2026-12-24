@@ -1,43 +1,78 @@
-# Как запустить каркас FastAPI
+# Как запустить сервис FastAPI
 
-Нужны uv и Python 3.13. Из корня репозитория выполните
+Нужны uv, Python 3.13 и PostgreSQL. Из корня проекта установите зависимости и сгенерируйте ключ для локального запуска.
 
 ```bash
 uv sync --locked
-uv run python -m uvicorn src.service.main:app --reload
+uv run --locked python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-Откройте [Swagger UI](http://127.0.0.1:8000/docs). Для просмотра схем не нужны БД, модель или `.env`. В Swagger видны `POST /forward`, `GET /history`, `DELETE /history` и `GET /stats`. Остальные маршруты появятся, когда их добавят в роутеры.
+Сохраните полученную строку в `JWT_SECRET` в корневом `.env` по [шаблону](../.env.example). Для действующих токенов ключ должен оставаться одинаковым после перезапуска. Минимум — 32 байта. Если ключ отсутствует или слишком короткий, выпуск и проверка JWT вернут `503`. По умолчанию токен действует 60 минут, срок задаёт `JWT_EXPIRE_MINUTES`.
 
-## Как проверить прогноз
+[Запустите PostgreSQL, задайте DATABASE_URL и примените миграции](#база-данных). Затем запустите приложение.
 
 ```bash
-curl -i http://127.0.0.1:8000/forward \
+uv run --locked python -m uvicorn src.service.main:app --reload
+```
+
+Для просмотра [Swagger UI](http://127.0.0.1:8000/docs) можно запустить приложение без БД и ключа. Без `DATABASE_URL` регистрация и вход вернут `503`.
+
+## Регистрация и вход
+
+1. В [Swagger UI](http://127.0.0.1:8000/docs) откройте `POST /auth/register` → **Try it out**. Отправьте JSON с полями `username` и `password`. Для имени допустимы буквы, цифры, точка, дефис и подчёркивание, длина от 1 до 64 символов. Пароль должен содержать от 8 до 128 символов, включая хотя бы один непробельный. Пробелы в начале и конце пароля сохраняются. Используйте только тестовые данные.
+2. При успешной регистрации вернутся `201`, ID и имя. Повторная регистрация того же имени вернёт `409`.
+3. Нажмите **Authorize**, введите имя и пароль. Swagger отправит их в `POST /auth/token` как форму и добавит полученный Bearer-токен к защищённым запросам.
+4. Вызовите `GET /auth/me` и сравните профиль с ответом на регистрацию. После **Logout** этот же запрос вернёт `401`.
+
+В основном приложении учётные записи сохраняются в PostgreSQL. После перезапуска войдите с прежним паролем. Неверное имя или пароль дают одинаковый ответ `401`.
+
+### Проверка через curl
+
+При запущенном основном сервисе выполните команды в другом терминале из корня проекта. Для повторного запуска используйте новое имя пользователя.
+
+```bash
+curl -fsS http://127.0.0.1:8000/auth/register \
   -H 'Content-Type: application/json' \
-  -d '{"model_id":"logreg-v1","zone_id":"ZC-202609291200"}'
+  -d '{"username":"demo","password":"example passphrase"}'
+
+TOKEN=$(curl -fsS http://127.0.0.1:8000/auth/token \
+  --data-urlencode 'username=demo' --data-urlencode 'password=example passphrase' \
+  | uv run --locked python -c 'import json, sys; print(json.load(sys.stdin)["access_token"])')
+
+curl -fsS http://127.0.0.1:8000/auth/me -H "Authorization: Bearer $TOKEN"
 ```
 
-Без токена ожидается `401`. С заголовком `Authorization: Bearer <токен>` пока приходит `503`, потому что `get_current_user` ещё заглушка. То же самое у `/history` и `/stats`. В тестах вход подменяется. Проверка JWT и получение токена через `POST /auth/token` появятся в ветке `sasha/auth`.
+В ответ на регистрацию и запрос профиля должны прийти одинаковые `id` и `username`.
 
-Для проверки успешного запроса без внешних сервисов запустите
+### Прогноз, история и статистика
+
+Используйте токен из предыдущего шага в том же терминале.
 
 ```bash
-uv run python -m pytest tests/service/test_dependencies.py -v
+curl -fsS http://127.0.0.1:8000/forward \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"model_id":"logreg-v1","zone_id":"CL-202608302200"}'
+
+curl -fsS http://127.0.0.1:8000/history -H "Authorization: Bearer $TOKEN"
+curl -fsS http://127.0.0.1:8000/stats -H "Authorization: Bearer $TOKEN"
+unset TOKEN
 ```
 
-[Тест](../tests/service/test_dependencies.py) создаёт приложение через `create_app()` и подставляет зависимости через `app.dependency_overrides` только для этого экземпляра. Пример тестового ответа
+Без JWT эти маршруты и `DELETE /history` вернут `401`. После успешного прогноза в истории текущего пользователя появится запись с той же зоной и моделью. В [примере ответа](../tests/service/forward_example.json) поле `probability_long` означает вероятность выхода вверх.
 
-```json
-{
-  "model_id": "logreg-v1",
-  "zone_id": "ZC-202609291200",
-  "symbol": "ZC",
-  "direction": "short",
-  "probability_long": 0.25
-}
+## Как проверить авторизацию без БД
+
+Для локальной проверки запустите демоверсию вместо основного сервера. В macOS и Linux следующая команда создаёт случайный ключ только на время запуска и не меняет `.env`.
+
+```bash
+JWT_SECRET="$(uv run --locked python -c 'import secrets; print(secrets.token_hex(32))')" \
+  uv run --locked python -m uvicorn src.service.demo:create_demo_app --factory
 ```
 
-`probability_long` всегда означает вероятность выхода вверх. Идентификатор зоны взят из общего датасета. Прогноз в примере условный, его возвращает заглушка из теста. Клиент передаёт только два идентификатора. Пользователя определяет авторизация.
+Демоверсия игнорирует `DATABASE_URL` из окружения и `.env`. Пользователи и хеши паролей хранятся в памяти одного процесса. После перезапуска нужно зарегистрироваться снова. Этот режим предназначен только для локальной проверки авторизации.
+
+В демоверсии доступны регистрация, вход и профиль. Запросы к прогнозам, истории и статистике с действующим токеном вернут `503`, поскольку хранилище отключено.
 
 ## Какие модели подключены
 
@@ -85,7 +120,7 @@ DATABASE_URL=postgresql+psycopg://apollo:apollo@localhost:5433/apollo
 uv run alembic upgrade head
 ```
 
-Прогнозы заранее загружать не нужно, они появляются после `/forward`. Пользователей добавляет часть с авторизацией.
+Прогнозы заранее загружать не нужно, они появляются после `/forward`. Запись в таблице пользователей создаёт `POST /auth/register`.
 
 | Таблица | Что хранит |
 |---|---|
@@ -103,9 +138,9 @@ uv run alembic upgrade head
 Пример для `GET /history?symbol=CL&limit=10`
 
 1. Маршрут `read_history` в `api/history.py` описывает, что ему нужно. Остальное собирает FastAPI через `Depends`.
-2. `get_current_user` проверяет токен и возвращает пользователя. Без токена ответ `401`, до базы запрос не доходит.
-3. Схема `HistoryFilter` из `schemas/history.py` проверяет параметры. При `limit=0` ответ `422`.
-4. `get_session` из `db/session.py` открывает сессию базы, `get_history` передаёт её в `HistoryRepository`. После ответа сессия закрывается.
+2. `get_token_subject` проверяет JWT. Без токена ответ `401`, до базы запрос не доходит.
+3. `get_users` передаёт сессию из `get_session` в `UserRepository`. Функция `get_current_user` ищет пользователя по ID из токена. Если учётная запись удалена, ответ будет `401`.
+4. `get_history` передаёт ту же сессию в `HistoryRepository`. Схема `HistoryFilter` проверяет параметры. При `limit=0` ответ `422`.
 5. `HistoryRepository.find` из `repositories/history.py` выбирает записи этого пользователя: сначала фильтр, потом сортировка по `id`, потом страница.
 6. Маршрут складывает строки таблицы в схему `HistoryPage`, и FastAPI отдаёт её в JSON.
 
@@ -117,13 +152,13 @@ uv run alembic upgrade head
 uv run alembic revision --autogenerate -m "что изменилось"
 ```
 
-Тесты истории и статистики работают на настоящем PostgreSQL. Они создают отдельную временную базу, ваши данные не затрагивают. Без `TEST_DATABASE_URL` эти тесты пропускаются.
+Интеграционные тесты авторизации, истории и статистики работают на настоящем PostgreSQL. Они создают отдельную временную базу, ваши данные не затрагивают. Без `TEST_DATABASE_URL` эти тесты пропускаются.
 
 ```bash
 TEST_DATABASE_URL=postgresql+psycopg://apollo:apollo@localhost:5433/postgres uv run python -m pytest -q
 ```
 
-**Для авторизации.** Пользователи лежат в `UserRepository` из `repositories/users.py`. Методы `get(user_id)`, `get_by_username(username)` и `create(username, password_hash)`. Если имя занято, `create` вызывает `UserExistsError`. Сессию передавайте через `Depends(get_session)`.
+[Тесты авторизации с БД](../tests/service/test_auth_database.py) используют основное приложение и обе модели без подмены входа. Они проверяют повторную регистрацию, вход после перезапуска, отзыв доступа после удаления пользователя и разделение истории.
 
 **Для Docker Compose.** Перед запуском сервиса выполните `alembic upgrade head` в том же образе. В `DATABASE_URL` вместо `localhost` укажите имя сервиса БД и порт 5432. Начало адреса должно быть `postgresql+psycopg://`.
 
@@ -136,7 +171,7 @@ TEST_DATABASE_URL=postgresql+psycopg://apollo:apollo@localhost:5433/postgres uv 
 | `base/inference` | В `ml/` подготовить модель из [ноутбука](../notebooks/baseline/checkpoint_ml_1h_total.ipynb). Через `get_predictor` вернуть объект с методом `predict(request: PredictionRequest) -> PredictionResult`. Для неизвестной зоны или модели предусмотреть 404. |
 | `base/db-history` | В `db/session.py` реализовать `get_session` с закрытием сессии. Передать её через `Depends` в `get_history_writer`. Метод `save(user_id: int, result: PredictionResult) -> None` вызывается уже в `/forward`. Повторно записывать прогноз не нужно. Добавить маршруты в `api/history.py` и `api/stats.py`. |
 | `base/docker-tests` | Добавить `/info` и `/health` в `api/system.py`. В контейнере запускать приложение из корня с каталогом `src/`. Общие тесты поместить в `tests/service/`. |
-| `sasha/auth` | Добавить выдачу токена в `api/auth.py`. В `get_current_user` проверить токен, найти пользователя и вернуть `CurrentUser(id, username)` без пароля и его хеша. |
+| `sasha/auth` | `api/auth.py` обрабатывает регистрацию, выдачу JWT и профиль. `get_users` подключает `UserRepository` через `Depends(get_session)`. Общее исключение [UserExistsError](../src/service/core/errors.py) даёт ответ `409` при занятом имени. |
 
 Когда вашему компоненту понадобятся настройки, подключите `get_settings` из `core/config.py` через `Depends(get_settings)`. Функция читает переменные окружения и корневой `.env`. Добавьте нужные ключи из [шаблона](../.env.example), сохранив существующие значения. Реальные секреты в Git не добавляйте.
 

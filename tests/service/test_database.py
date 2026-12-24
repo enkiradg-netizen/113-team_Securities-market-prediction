@@ -4,7 +4,8 @@ from alembic.config import Config
 from sqlalchemy import create_engine, inspect
 from sqlalchemy.orm import Session
 
-from src.service.repositories.users import UserExistsError, UserRepository
+from src.service.core.errors import UserExistsError
+from src.service.repositories.users import UserRepository
 
 
 def test_migrations_match_models_and_can_be_rolled_back(

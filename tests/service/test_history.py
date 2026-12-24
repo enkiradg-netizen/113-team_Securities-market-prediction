@@ -30,7 +30,7 @@ def test_forward_result_is_in_history(service: Service, users: list[CurrentUser]
 
 def test_history_survives_restart(service: Service, users: list[CurrentUser]) -> None:
     predict(service.client(users[0]), "ES-0.8")
-    get_engine.cache_clear()  # новые соединения с базой
+    get_engine(service.database_url).dispose()  # следующий запрос откроет новое соединение
     assert zones(service.client(users[0])) == ["ES-0.8"]
 
 
