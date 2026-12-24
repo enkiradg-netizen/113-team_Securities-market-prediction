@@ -51,3 +51,10 @@ def test_calls_without_token_are_not_counted(service: Service, users: list[Curre
     assert stranger.post("/forward", json=REQUEST).status_code == 401
     assert stranger.get("/stats").status_code == 401
     assert service.client(users[0]).get("/stats").json()["calls"] == 0
+
+
+def test_broken_json_is_422_and_not_counted(service: Service, users: list[CurrentUser]) -> None:
+    client = service.client(users[0])
+    response = client.post("/forward", content="{", headers={"Content-Type": "application/json"})
+    assert response.status_code == 422
+    assert client.get("/stats").json()["calls"] == 0

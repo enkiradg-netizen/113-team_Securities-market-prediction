@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from src.service.core.dependencies import get_current_user, get_history
 from src.service.repositories.history import HistoryRepository
@@ -31,9 +31,19 @@ def read_history(
     )
 
 
-@router.delete("/history", summary="Удалить все свои прогнозы")
+@router.delete(
+    "/history",
+    summary="Удалить все свои прогнозы",
+    responses={422: {"description": "Параметры запроса не поддерживаются"}},
+)
 def delete_history(
+    request: Request,
     user: Annotated[CurrentUser, Depends(get_current_user)],
     history: Annotated[HistoryRepository, Depends(get_history)],
 ) -> DeletedHistory:
+    if request.query_params:  # иначе запрос с фильтром удалил бы всю историю
+        raise HTTPException(
+            status_code=422,
+            detail="DELETE /history удаляет всю историю и не принимает параметры",
+        )
     return DeletedHistory(deleted=history.delete_all(user.id))

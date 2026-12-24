@@ -50,6 +50,17 @@ def test_users_see_and_delete_only_their_records(
     assert anna.delete("/history").json() == {"deleted": 0}
 
 
+@pytest.mark.parametrize("query", ["model_id=logreg-v1", "limit=1", "unknown=", "symbol"])
+def test_delete_with_parameters_is_422_and_keeps_records(
+    service: Service, users: list[CurrentUser], query: str
+) -> None:
+    client = service.client(users[0])
+    predict(client, "ES-0.8", model_id="logreg-v1")
+    predict(client, "CL-0.2", model_id="boosting-v1")
+    assert client.delete(f"/history?{query}").status_code == 422
+    assert zones(client) == ["CL-0.2", "ES-0.8"]
+
+
 def test_pages_have_no_gaps_or_repeats(service: Service, users: list[CurrentUser]) -> None:
     client = service.client(users[0])
     for number in range(5):
