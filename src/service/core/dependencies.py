@@ -6,11 +6,15 @@ from typing import Annotated
 import jwt
 from fastapi import Depends, HTTPException
 from fastapi.security import OAuth2PasswordBearer
+from sqlalchemy.orm import Session
 
 from src.service.core.config import Settings, get_settings
 from src.service.core.contracts import HistoryWriter
 from src.service.core.security import read_user_id
+from src.service.db.session import get_session
 from src.service.ml.predictor import ZonePredictor, load_predictor
+from src.service.repositories.history import HistoryRepository
+from src.service.repositories.stats import StatsRepository
 from src.service.schemas.user import CurrentUser
 from src.service.services.auth import UserStore
 
@@ -65,5 +69,13 @@ def get_predictor(settings: Annotated[Settings, Depends(get_settings)]) -> ZoneP
         raise HTTPException(status_code=503, detail="Модели не загрузились") from error
 
 
-def get_history_writer() -> HistoryWriter:
-    raise HTTPException(status_code=503, detail="Хранилище прогнозов ещё не подключено")
+def get_history(session: Annotated[Session, Depends(get_session)]) -> HistoryRepository:
+    return HistoryRepository(session)
+
+
+def get_history_writer(session: Annotated[Session, Depends(get_session)]) -> HistoryWriter:
+    return HistoryRepository(session)
+
+
+def get_stats(session: Annotated[Session, Depends(get_session)]) -> StatsRepository:
+    return StatsRepository(session)
