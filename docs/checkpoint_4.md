@@ -7,7 +7,7 @@ uv sync --locked
 uv run python -m uvicorn src.service.main:app --reload
 ```
 
-Откройте [Swagger UI](http://127.0.0.1:8000/docs). Для просмотра схем не нужны БД, модель или `.env`. В каркасе виден только `POST /forward`. Остальные роутеры появятся в Swagger, когда в них добавят маршруты.
+Откройте [Swagger UI](http://127.0.0.1:8000/docs). Для просмотра схем не нужны БД, модель или `.env`. В Swagger видны `POST /forward`, `GET /history`, `DELETE /history` и `GET /stats`. Остальные маршруты появятся, когда их добавят в роутеры.
 
 ## Как проверить прогноз
 
@@ -17,7 +17,7 @@ curl -i http://127.0.0.1:8000/forward \
   -d '{"model_id":"logreg-v1","zone_id":"ZC-202609291200"}'
 ```
 
-Без токена ожидается `401`. С заголовком `Authorization: Bearer <токен>` каркас вернёт `503`, пока не подключены JWT и БД. Получение токена через `POST /auth/token` появится в ветке `sasha/auth`.
+Без токена ожидается `401`. С заголовком `Authorization: Bearer <токен>` пока приходит `503`, потому что `get_current_user` ещё заглушка. То же самое у `/history` и `/stats`. В тестах вход подменяется. Проверка JWT и получение токена через `POST /auth/token` появятся в ветке `sasha/auth`.
 
 Для проверки успешного запроса без внешних сервисов запустите
 
@@ -65,6 +65,67 @@ uv run python -m src.models.train_exit_side
 Тесты моделей лежат в `tests/models`. Они запускаются вместе с остальными командой `uv run python -m pytest -q`.
 
 Для направления 3. В `/info` и `/health` подключите `Depends(get_predictor)`. Описание моделей лежит в его поле `info`, это готовая схема `ModelsInfo`. Если модели не загрузились, ответ будет `503`. В Docker-образ нужно положить папку `artifacts`.
+
+## База данных
+
+Нужен PostgreSQL. Для разработки его проще запустить в контейнере
+
+```bash
+docker run -d --name apollo-dev-db -p 127.0.0.1:5433:5432 \
+  -e POSTGRES_USER=apollo -e POSTGRES_PASSWORD=apollo -e POSTGRES_DB=apollo postgres:17
+```
+
+Впишите адрес в `.env` и создайте таблицы
+
+```bash
+DATABASE_URL=postgresql+psycopg://apollo:apollo@localhost:5433/apollo
+```
+
+```bash
+uv run alembic upgrade head
+```
+
+Прогнозы заранее загружать не нужно, они появляются после `/forward`. Пользователей добавляет часть с авторизацией.
+
+| Таблица | Что хранит |
+|---|---|
+| `users` | имя и хеш пароля |
+| `predictions` | прогнозы пользователей, их показывает `GET /history` |
+| `forward_calls` | код и время ответа каждого вызова `/forward`, по ним считается `GET /stats` |
+
+- `GET /history` возвращает свои прогнозы, новые сверху. Есть фильтры `model_id`, `symbol`, `direction` и страницы через `limit` и `offset`. Например, `/history?model_id=logreg-v1&limit=10&offset=10`.
+- `DELETE /history` удаляет все свои прогнозы, чужие не трогает. Статистика при этом не меняется. Фильтров нет, с любым параметром в адресе ответ `422` и ничего не удаляется.
+- `GET /stats` считает вызовы `/forward` всех пользователей. В `errors` попадают ответы с кодом 400 и выше: неизвестная модель или зона (`404`), неверные поля (`422`, например тело `{}`), сбой сервиса.
+- В `/stats` не попадают запросы без входа и запросы с некорректным JSON (например, тело `{`). Такой JSON отклоняется с кодом `422` ещё до начала учёта.
+
+### Как запрос проходит через сервис
+
+Пример для `GET /history?symbol=CL&limit=10`
+
+1. Маршрут `read_history` в `api/history.py` описывает, что ему нужно. Остальное собирает FastAPI через `Depends`.
+2. `get_current_user` проверяет токен и возвращает пользователя. Без токена ответ `401`, до базы запрос не доходит.
+3. Схема `HistoryFilter` из `schemas/history.py` проверяет параметры. При `limit=0` ответ `422`.
+4. `get_session` из `db/session.py` открывает сессию базы, `get_history` передаёт её в `HistoryRepository`. После ответа сессия закрывается.
+5. `HistoryRepository.find` из `repositories/history.py` выбирает записи этого пользователя: сначала фильтр, потом сортировка по `id`, потом страница.
+6. Маршрут складывает строки таблицы в схему `HistoryPage`, и FastAPI отдаёт её в JSON.
+
+Маршруты не пишут запросы к базе сами, а репозитории ничего не знают про HTTP. Поэтому в тестах можно подменить вход или модель и не трогать остальное.
+
+Если таблицы в `db/models.py` поменялись, создайте миграцию и прочитайте её перед применением
+
+```bash
+uv run alembic revision --autogenerate -m "что изменилось"
+```
+
+Тесты истории и статистики работают на настоящем PostgreSQL. Они создают отдельную временную базу, ваши данные не затрагивают. Без `TEST_DATABASE_URL` эти тесты пропускаются.
+
+```bash
+TEST_DATABASE_URL=postgresql+psycopg://apollo:apollo@localhost:5433/postgres uv run python -m pytest -q
+```
+
+**Для авторизации.** Пользователи лежат в `UserRepository` из `repositories/users.py`. Методы `get(user_id)`, `get_by_username(username)` и `create(username, password_hash)`. Если имя занято, `create` вызывает `UserExistsError`. Сессию передавайте через `Depends(get_session)`.
+
+**Для Docker Compose.** Перед запуском сервиса выполните `alembic upgrade head` в том же образе. В `DATABASE_URL` вместо `localhost` укажите имя сервиса БД и порт 5432. Начало адреса должно быть `postgresql+psycopg://`.
 
 ## Где подключить свою часть
 
