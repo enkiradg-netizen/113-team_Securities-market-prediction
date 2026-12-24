@@ -1,0 +1,23 @@
+<svg aria-hidden="true" viewBox="0 0 500 242" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="fill" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop stop-color="#35e5b3" stop-opacity=".24"/>
+        <stop offset="1" stop-color="#35e5b3" stop-opacity="0"/>
+      </linearGradient>
+      <pattern id="grid" width="48" height="42" patternUnits="userSpaceOnUse">
+        <path d="M48 0H0V42" stroke="#90cbd5" stroke-opacity=".18"/>
+      </pattern>
+    </defs>
+    <path d="M0 0H500V242H0Z" fill="url(#grid)"/>
+    <path d="M0 185 Q48 140 85 155 T152 129 T228 108 T294 100 T366 90 Q408 96 454 43 T519 38 V242 H0Z" fill="url(#fill)"/>
+    <path d="M0 185 Q48 140 85 155 T152 129 T228 108 T294 100 T366 90 Q408 96 454 43 T519 38" stroke="#53e7c7" stroke-width="2" opacity=".8"/>
+    <path d="M185 82H417V144H185Z" fill="#95c7ff" fill-opacity=".08" stroke="#99c2d9" stroke-dasharray="4 5" opacity=".8"/>
+    <g stroke="#54e9bf" stroke-width="1.5">
+      <path d="M17 167v33m32-64v48m48-40v36m16-52v39m16-54v42m32-65v57m16-76v41m48-8v39m16-47v31m16-48v37m48-10v36m16-43v27m16-39v39m48-33v36m16-58v43m16-61v46m32-59v55m16-75v37m16-46v34"/>
+      <path stroke-width="9" d="M17 174v19m32-46v27m48-19v17m16-13v-20m16-1v-12m32 4v-28m16-20v17m48 16v15m16-10v-16m16-2v-14m48 42v-15m16-8v10m16-9v-14m48 8v17m16-18v-19m16-23v24m32-31v20m16-44v23m16-36v16"/>
+    </g>
+    <g stroke="#f79182" stroke-width="1.5">
+      <path d="M33 170v29m32-62v34m16-21v36m64-74v43m48-77v39m16-10v41m64-65v41m16-10v38m64-65v36m16-12v29m64-91v42"/>
+      <path stroke-width="9" d="M33 179v11m32-44v13m16-3v17m64-55v17m48-47v23m16 0v21m64-37v22m16 2v17m64-39v17m16 2v10m64-63v15"/>
+    </g>
+  </svg>
