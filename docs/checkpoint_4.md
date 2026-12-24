@@ -1,6 +1,6 @@
 # Как запустить сервис FastAPI
 
-Нужны uv, Python 3.13 и PostgreSQL. Из корня проекта установите зависимости и сгенерируйте ключ для локального запуска.
+Для запуска всех компонентов в контейнерах следуйте [инструкции Docker Compose](../README.md#docker-compose). Для локальной разработки с uv, Python 3.13 и PostgreSQL установите зависимости из корня проекта и сгенерируйте ключ.
 
 ```bash
 uv sync --locked
@@ -99,7 +99,7 @@ uv run python -m src.models.train_exit_side
 
 Тесты моделей лежат в `tests/models`. Они запускаются вместе с остальными командой `uv run python -m pytest -q`.
 
-Для направления 3. В `/info` и `/health` подключите `Depends(get_predictor)`. Описание моделей лежит в его поле `info`, это готовая схема `ModelsInfo`. Если модели не загрузились, ответ будет `503`. В Docker-образ нужно положить папку `artifacts`.
+`GET /info` возвращает описание сервиса и моделей из `artifacts/`. `GET /health` проверяет ключ JWT, загрузку моделей и соединение с PostgreSQL. При успехе он возвращает `200` и `{"status":"ok"}`. Если хотя бы одна проверка не прошла, ответ будет `503`.
 
 ## База данных
 
@@ -160,7 +160,7 @@ TEST_DATABASE_URL=postgresql+psycopg://apollo:apollo@localhost:5433/postgres uv 
 
 [Тесты авторизации с БД](../tests/service/test_auth_database.py) используют основное приложение и обе модели без подмены входа. Они проверяют повторную регистрацию, вход после перезапуска, отзыв доступа после удаления пользователя и разделение истории.
 
-**Для Docker Compose.** Перед запуском сервиса выполните `alembic upgrade head` в том же образе. В `DATABASE_URL` вместо `localhost` укажите имя сервиса БД и порт 5432. Начало адреса должно быть `postgresql+psycopg://`.
+В Docker Compose контейнер `migrate` автоматически выполняет `alembic upgrade head` до запуска API. Адрес `db:5432` и параметры подключения Compose подставляет в `DATABASE_URL` для обоих контейнеров.
 
 ## Где подключить свою часть
 
@@ -170,7 +170,7 @@ TEST_DATABASE_URL=postgresql+psycopg://apollo:apollo@localhost:5433/postgres uv 
 |---|---|
 | `base/inference` | В `ml/` подготовить модель из [ноутбука](../notebooks/baseline/checkpoint_ml_1h_total.ipynb). Через `get_predictor` вернуть объект с методом `predict(request: PredictionRequest) -> PredictionResult`. Для неизвестной зоны или модели предусмотреть 404. |
 | `base/db-history` | В `db/session.py` реализовать `get_session` с закрытием сессии. Передать её через `Depends` в `get_history_writer`. Метод `save(user_id: int, result: PredictionResult) -> None` вызывается уже в `/forward`. Повторно записывать прогноз не нужно. Добавить маршруты в `api/history.py` и `api/stats.py`. |
-| `base/docker-tests` | Добавить `/info` и `/health` в `api/system.py`. В контейнере запускать приложение из корня с каталогом `src/`. Общие тесты поместить в `tests/service/`. |
+| `base/docker-tests` | В `api/system.py` реализованы `/info` и `/health`. В `compose.yaml` описан порядок запуска базы, миграций и API. Тесты находятся в `tests/service/test_system.py`. |
 | `sasha/auth` | `api/auth.py` обрабатывает регистрацию, выдачу JWT и профиль. `get_users` подключает `UserRepository` через `Depends(get_session)`. Общее исключение [UserExistsError](../src/service/core/errors.py) даёт ответ `409` при занятом имени. |
 
 Когда вашему компоненту понадобятся настройки, подключите `get_settings` из `core/config.py` через `Depends(get_settings)`. Функция читает переменные окружения и корневой `.env`. Добавьте нужные ключи из [шаблона](../.env.example), сохранив существующие значения. Реальные секреты в Git не добавляйте.
