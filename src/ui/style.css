@@ -1,0 +1,71 @@
+/* Область входа и рабочий экран используют стандартные виджеты Streamlit. */
+[data-testid="stHeader"] { background: transparent; height: 0; }
+[data-testid="stMainBlockContainer"] { max-width: 1140px; padding: 2rem 2.5rem 4rem; }
+[data-testid="stMainBlockContainer"]:has(.st-key-welcome) {
+  max-width: 1080px; padding-top: max(2rem, calc(50svh - 285px));
+}
+.stApp:has(.st-key-welcome) {
+  background: radial-gradient(ellipse at 18% 68%, #dcece9, transparent 56%), #f2f5f8;
+}
+.st-key-welcome {
+  background: white; border-radius: 24px; box-shadow: 0 22px 80px #173a4e19;
+  overflow: hidden;
+}
+.cover, .result {
+  background: radial-gradient(ellipse at 90% 50%, #124650 0%, transparent 65%), #102638;
+  color: white; position: relative; overflow: hidden;
+}
+.cover { min-height: 570px; padding: 46px; }
+.cover img { position: absolute; width: 100%; bottom: 0; left: 0; }
+.brand { display:flex; align-items:center; gap:11px; font-size:26px;
+  font-weight:750; letter-spacing:-1px; line-height: 1.4; }
+.brand i { width:32px; height:32px; background:#008778;
+  clip-path: polygon(0 94%,42% 6%,58% 6%,100% 94%,73% 94%,50% 43%,27% 94%); }
+.cover .brand i { background:#65e8c6; }
+.intro { margin-top:60px; position:relative; z-index:1; }
+.intro h1 { font-size:clamp(34px,4.2vw,52px); font-weight:700; line-height:1.04;
+  letter-spacing:-.04em; color:#fff; margin:0; padding:0; }
+.intro p { margin:18px 0 0; color:#cadee7; font-size:17px; line-height:1.5; }
+.st-key-credentials { padding: 36px clamp(28px,5vw,60px); }
+.st-key-credentials h2 { font-size:29px; letter-spacing:-.03em; padding:0 0 6px; margin:0; }
+.st-key-mode, .st-key-nav { margin-bottom:12px; }
+.st-key-mode button,.st-key-nav button { min-height:44px; font-weight:600; }
+.st-key-credentials [data-baseweb="input"] { min-height:46px; }
+.st-key-credentials [data-testid="stFormSubmitButton"] button, .st-key-predict button {
+  min-height:48px; margin-top:6px; font-weight:600;
+}
+.st-key-topbar { margin-bottom:10px; }
+.user { font-size:14px; color:#506679; overflow-wrap:anywhere; }
+[data-testid="stMainBlockContainer"] h1:not(.intro h1) {
+  font-size:clamp(26px,3vw,34px); letter-spacing:-.035em; padding:0 0 .25rem;
+}
+.st-key-controls, .st-key-recent, .st-key-history, .st-key-times, .st-key-model0,
+.st-key-model1, [data-testid="stMetric"] {
+  background:white; border-radius:14px;
+}
+.result { border-radius:16px; padding:32px; min-height:336px; }
+.result .eyebrow { font-size:12px; letter-spacing:.14em; color:#d5e6f0; font-weight:600; }
+.result .percent { font-weight:600; font-size:54px; letter-spacing:-.04em; }
+.outcome { font-size:24px; margin:22px 0 0; color:#61e5c4; }
+.down .outcome { color:#ffac98; }
+.bar { overflow:hidden; background:#ffac98; height:9px; border-radius:12px; margin:14px 0; }
+.bar span { display:block; height:100%; background:#61e5c4; }
+.labels { display:flex; font-size:14px; justify-content:space-between; color:#61e5c4; }
+.labels b:last-child { color:#ffac98; }
+.reference { color:#c6dce7; font-size:14px; margin-top:22px; }
+.placeholder { font-size:40px; margin:30px 0 8px; color:#61e5c4; }
+.empty h3 { font-size:26px; padding:0; color:white; }
+.empty p { line-height:1.55; color:#c6dce7; margin:10px 0 0; max-width:340px; }
+@media (max-width: 760px) {
+  [data-testid="stMainBlockContainer"], [data-testid="stMainBlockContainer"]:has(.st-key-welcome) {
+    padding:1.25rem 1rem 2rem;
+  }
+  .cover { min-height:134px; padding:18px 24px; }
+  .cover img { width:50%; left:54%; }
+  .intro { margin-top:10px; }
+  .intro h1 { font-size:24px; }
+  .intro p { display:none; }
+  .st-key-credentials { padding:24px; }
+  .st-key-credentials h2 { font-size:24px; }
+  .st-key-nav button p { font-size:13px; }
+}
