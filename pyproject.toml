@@ -25,6 +25,16 @@ dependencies = [
     "statsmodels>=0.15.0",
     "scikit-learn>=1.9.1",
     "lightgbm>=4.7.0",
+    "fastapi>=0.168.3",
+    "uvicorn>=0.58.0",
+    "pydantic>=2,<3",
+    "pydantic-settings>=2.15.0",
+    "sqlalchemy>=2,<3",
+    "psycopg[binary]>=3.3.10",
+    "alembic>=1.20.1",
+    "pyjwt>=2.15.1",
+    "pwdlib[argon2]>=0.4.2",
+    "python-multipart>=0.0.37",
 ]
 
 [project.scripts]
@@ -33,3 +43,50 @@ project_apollo = "project_apollo:main"
 [build-system]
 requires = ["uv_build>=0.12.18,<0.13.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    {include-group = "ui"},
+    "httpx2>=2.0.0",
+    "mypy>=2.5.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+    "types-requests>=2.33.0.20261030",
+]
+ui = [
+    "pandas==2.3.3",
+    "pyarrow==21.0.0",
+    "pydantic>=2,<3",
+    "requests==2.32.3",
+    "streamlit>=1.69,<2",
+]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+include = [
+    "src/ui/**/*.py",
+    "src/service/**/*.py",
+    "src/service/**/*.pyi",
+    "src/models/**/*.py",
+    "src/models/**/*.pyi",
+    "tests/**/*.py",
+    "tests/**/*.pyi",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+files = ["src/service", "src/models", "src/ui", "tests"]
+
+# У этих библиотек нет встроенных аннотаций для mypy.
+[[tool.mypy.overrides]]
+module = ["sklearn.*", "joblib.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

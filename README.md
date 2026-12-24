@@ -96,19 +96,303 @@
 
 *Результат: готовый аналитический сервис для прогнозирования рынка фьючерсов США*
 
-## Установка:
-Нужен Python 3.10 или новее (проверено на 3.12). Из папки, куда хотите положить проект:
+## Запуск сервиса
+
+В [интерфейсе Apollo](http://127.0.0.1:8501) можно зарегистрироваться, войти и пользоваться сервисом без команд в терминале после запуска. Для работы через API доступен [Swagger UI](http://127.0.0.1:8000/docs).
+
+Выберите [Docker Compose](#docker-compose) для запуска всего сервиса или [Python и uv](#python-и-uv) для локальной разработки. Оба варианта используют модели из `artifacts/`. Команды ниже рассчитаны на Bash или Zsh.
+
+Если вы ещё не клонировали репозиторий, выполните
+
 ```bash
 git clone https://github.com/enkiradg-netizen/113-team_Securities-market-prediction.git
 cd 113-team_Securities-market-prediction
-python3 -m venv .venv          # Windows: python -m venv .venv
-source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-cp .env.example .env           # Windows: copy .env.example .env
 ```
-Все команды ниже запускаются из корня проекта с активированным `.venv`.
+
+Пока итоговый PR чекпойнта 4 открыт, после клонирования переключитесь на его ветку командой `git switch checkpoint_4`. После слияния запускайте сервис из `main`.
+
+Из корня проекта создайте `.env`, если его ещё нет. Существующие настройки сохранятся. Не добавляйте `.env` в Git.
+
+```bash
+test -e .env || cp .env.example .env
+```
+
+### Docker Compose
+
+Понадобятся Docker с Compose и OpenSSL для генерации секретов. Python и uv уже входят в образ приложения.
+
+При первом запуске сгенерируйте пароль PostgreSQL и ключ JWT. Сохраните первое значение в `POSTGRES_PASSWORD`, второе в `JWT_SECRET` в файле `.env`. При повторном запуске используйте прежние значения.
+
+```bash
+openssl rand -hex 16
+openssl rand -hex 32
+```
+
+Compose собирает `DATABASE_URL` из `POSTGRES_USER`, `POSTGRES_PASSWORD` и `POSTGRES_DB`. Внутри сети контейнеров адрес базы — `db:5432`. Запустите сборку и дождитесь готовности API.
+
+```bash
+docker compose up --build -d --wait
+```
+
+Docker Compose запускает четыре сервиса.
+
+| Сервис | Назначение |
+|---|---|
+| `db` | PostgreSQL 17 |
+| `migrate` | Автоматическое применение миграций Alembic |
+| `api` | FastAPI и ML-модели |
+| `ui` | Интерфейс Streamlit на [127.0.0.1:8501](http://127.0.0.1:8501) |
+
+Контейнер приложения запускается под непривилегированным
+пользователем `appuser`.
+
+Обученные модели и данные для inference находятся в каталоге
+`artifacts/` и включаются в Docker-образ. Дополнительно скачивать
+исторические рыночные данные или обучать модели не требуется.
+
+Проверьте состояние контейнеров.
+
+```bash
+docker compose ps -a
+```
+
+У `db`, `api` и `ui` должен быть статус `healthy`, у `migrate` — `Exited (0)`.
+
+Если база и API уже запущены через Compose, можно добавить только интерфейс.
+
+```bash
+docker compose up --no-deps --build -d --wait ui
+```
+
+#### Хранение данных и перезапуск
+
+Данные PostgreSQL сохраняются в именованном Docker volume `db-data`.
+
+Чтобы остановить и удалить контейнеры с сохранением данных, выполните
+
+```bash
+docker compose down
+```
+
+Для повторного запуска выполните
+
+```bash
+docker compose up -d --wait
+```
+
+Пользователи и история прогнозов сохраняются после перезапуска.
+
+**Команда ниже удалит контейнеры и данные PostgreSQL этого проекта.** Используйте её только для полного сброса.
+
+```bash
+docker compose down -v
+```
+
+### Python и uv
+
+Установите [uv](https://docs.astral.sh/uv/getting-started/installation/). Он подберёт Python 3.13 и версии библиотек из `uv.lock`. Для сервиса нужна доступная база PostgreSQL. Можно использовать существующую пустую базу или [запустить PostgreSQL отдельно](docs/checkpoint_4.md#база-данных).
+
+```bash
+uv sync --locked
+```
+
+Укажите в `.env` адрес своей базы в формате `DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/dbname`. Если `JWT_SECRET` ещё не задан, сгенерируйте ключ и сохраните его в `.env`.
+
+```bash
+uv run --locked python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+Примените миграции и запустите API.
+
+```bash
+uv run --locked alembic upgrade head
+uv run --locked python -m uvicorn src.service.main:app --reload
+```
+
+Для запуска интерфейса откройте второй терминал в корне проекта.
+
+```bash
+uv run --locked python -m streamlit run src/ui/app.py --server.address=127.0.0.1
+```
+
+При локальном запуске Streamlit обращается к `http://127.0.0.1:8000`. Для другого адреса задайте переменную окружения `APOLLO_API_URL` перед запуском. В Compose адрес `http://api:8000` уже задан.
+
+## Как пользоваться интерфейсом
+
+1. Откройте [Apollo](http://127.0.0.1:8501). На вкладке «Регистрация» задайте имя и пароль от 8 до 128 символов. Вход произойдёт автоматически. Если аккаунт уже есть, выберите «Вход».
+2. В разделе «Прогноз» выберите модель, фьючерс и зону. Например, оставьте `CL-202608302200` и логистическую регрессию. Под формой сразу появится часовой график. Синий прямоугольник выделяет зону консолидации. Наведите курсор на свечу, чтобы увидеть время в UTC и четыре цены. Чтобы рассчитать прогноз и сохранить его в истории, нажмите «Получить прогноз».
+3. В «Истории» доступны фильтры и переход между страницами. «Очистить историю» после подтверждения удаляет **все ваши прогнозы**, включая скрытые фильтрами.
+4. В «Моделях» можно сравнить метрики, в «Статистике» — проверить готовность сервиса, число запросов и время ответа по всем пользователям.
+
+Кнопка «Выйти» очищает текущий сеанс. После перезагрузки вкладки или истечения срока действия JWT войдите заново. Учётная запись и история хранятся в PostgreSQL.
+
+### Данные графика
+
+Для каждой зоны из `artifacts/zones.parquet` в `artifacts/charts.parquet` сохранены 24 часовые свечи перед началом зоны и все свечи до её формирования включительно. Цены скорректированы при склейке контрактов, как в детекторе. Свечи после формирования зоны на график не попадают.
+
+Для обычного запуска данные уже готовы. При обновлении каталога зон пересоберите графики из тех же часовых рядов детектора 3.2 (`<символ>_1hour_continuous.parquet`). Если у вас только исходные контракты в `raw_data_here`, сначала выполните первую команду.
+
+```bash
+uv run python sandbox/Vladislav/08.12.26/checkpoint_ml_1h/detector/prepare_dataset.py --out data/interim/detector
+uv run python -m src.models.prepare_charts data/interim/detector/continuous
+```
+
+## Проверка сервиса
+
+Откройте [Swagger UI](http://127.0.0.1:8000/docs) или выполните команды ниже в одном терминале из корня проекта. Если локальный сервер запущен на переднем плане, откройте второй терминал.
+
+### Системные эндпоинты
+
+```bash
+curl -fsS http://127.0.0.1:8000/info
+curl -fsS http://127.0.0.1:8000/health
+```
+
+`GET /info` возвращает описание сервиса и подключённых моделей.
+
+`GET /health` проверяет ключ JWT, загрузку моделей и соединение с PostgreSQL. Успешный ответ имеет код `200`.
+
+```json
+{"status":"ok"}
+```
+
+Для этого запроса вход не нужен. Сервис вернёт `503`, если недоступна база или модели, а также если ключ JWT отсутствует или содержит меньше 32 байт без учёта пробелов по краям.
+
+### Регистрация и авторизация
+
+Создайте тестового пользователя.
+
+```bash
+DEMO_USER="demo-$(date +%s)"
+DEMO_PASSWORD="example passphrase"
+
+curl -fsS http://127.0.0.1:8000/auth/register \
+  -H 'Content-Type: application/json' \
+  -d "{\"username\":\"$DEMO_USER\",\"password\":\"$DEMO_PASSWORD\"}"
+```
+
+При успешной регистрации возвращается HTTP 201.
+
+При запуске через Docker Compose получите JWT так.
+
+```bash
+TOKEN=$(curl -fsS http://127.0.0.1:8000/auth/token \
+  --data-urlencode "username=$DEMO_USER" \
+  --data-urlencode "password=$DEMO_PASSWORD" \
+  | docker compose exec -T api python -c \
+  'import json, sys; print(json.load(sys.stdin)["access_token"])')
+```
+
+При локальном запуске через uv используйте эту команду для получения JWT.
+
+```bash
+TOKEN=$(curl -fsS http://127.0.0.1:8000/auth/token \
+  --data-urlencode "username=$DEMO_USER" \
+  --data-urlencode "password=$DEMO_PASSWORD" \
+  | uv run --locked python -c 'import json, sys; print(json.load(sys.stdin)["access_token"])')
+```
+
+Проверьте профиль пользователя.
+
+```bash
+curl -fsS http://127.0.0.1:8000/auth/me \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+### Получение прогноза
+
+```bash
+curl -fsS http://127.0.0.1:8000/forward \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"model_id":"logreg-v1","zone_id":"CL-202608302200"}'
+```
+
+Пример ответа с округлённой вероятностью.
+
+```json
+{
+  "model_id": "logreg-v1",
+  "zone_id": "CL-202608302200",
+  "symbol": "CL",
+  "direction": "long",
+  "probability_long": 0.8139
+}
+```
+
+Запрос без токена возвращает HTTP 401.
+Запрос с некорректными входными данными и действующим токеном
+возвращает HTTP 422.
+
+### История прогнозов и статистика
+
+Запросите свою историю прогнозов.
+
+```bash
+curl -fsS "http://127.0.0.1:8000/history?model_id=logreg-v1&limit=10&offset=0" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Посмотрите общую статистику запросов.
+
+```bash
+curl -fsS http://127.0.0.1:8000/stats \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Следующая команда удалит всю историю текущего тестового пользователя.
+
+```bash
+curl -fsS -X DELETE http://127.0.0.1:8000/history \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+## Тестирование
+
+Для запуска тестов нужны uv и отдельная тестовая БД. Установите зависимости.
+
+```bash
+uv sync --locked
+```
+
+Запустите отдельный тестовый PostgreSQL на порту 5434.
+
+```bash
+docker run -d --rm --name apollo-test-db \
+  -p 127.0.0.1:5434:5432 \
+  -e POSTGRES_USER=apollo \
+  -e POSTGRES_PASSWORD=apollo \
+  -e POSTGRES_DB=apollo \
+  postgres:17
+```
+
+Когда база будет готова, запустите все тесты.
+
+```bash
+TEST_DATABASE_URL=postgresql+psycopg://apollo:apollo@localhost:5434/postgres \
+uv run --locked pytest -q
+```
+
+Проверьте код с помощью Ruff и mypy.
+
+```bash
+uv run --locked ruff check
+uv run --locked ruff format --check
+uv run --locked mypy
+```
+
+После тестирования остановите тестовую БД.
+
+```bash
+docker stop apollo-test-db
+```
+
+Подробнее об [API, моделях и авторизации](docs/checkpoint_4.md).
 
 ## Данные:
+
+Для работы со скриптами данных выполните `uv sync --locked` и активируйте окружение командой `source .venv/bin/activate` (в Windows — `.venv\Scripts\activate`).
+
 Готовые данные лежат на общем сетевом диске. Качать их из Massive заново не нужно. Логин выдаёт владелец диска, он же даёт доступ одним из двух способов:
 - **пароль.** Впишите логин в `.env` в строку `STORAGE_BOX`, пароль спросят один раз при запуске;
 - **файл-ключ.** Сохраните полученный файл, например как `~/.ssh/hse_disk`, выполните `chmod 600 ~/.ssh/hse_disk` и добавьте в `.env` строку `STORAGE_BOX_KEY=~/.ssh/hse_disk`. Тогда пароль не спрашивается. Файл-ключ никому не пересылайте и в Git не кладите.
