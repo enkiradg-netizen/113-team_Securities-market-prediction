@@ -8,6 +8,7 @@ import streamlit as st
 from src.service.schemas.history import HistoryFilter, HistoryPage
 from src.service.schemas.prediction import PredictionResult
 from src.ui.api import Api, ApiError
+from src.ui.chart import show_chart
 
 ZONES = Path(__file__).resolve().parents[2] / "artifacts/zones.parquet"
 DIRECTIONS: dict[Literal["long", "short"], str] = {"long": "Вверх", "short": "Вниз"}
@@ -96,6 +97,8 @@ def forecast(api: Api) -> None:
                     <p>Выберите параметры и нажмите «Получить прогноз».
                     Результат сохранится в вашей истории.</p>
                 </div>""")
+    with st.container(border=True, key="candles"):
+        show_chart(symbol, zone)
     st.caption("Расчёт на исторических данных. Не является инвестиционной рекомендацией.")
     with st.container(border=True, key="recent"):
         st.subheader("Последние прогнозы")

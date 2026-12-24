@@ -7,7 +7,7 @@ RUN uv sync --locked --only-group ui --no-install-project \
     && useradd --system --create-home appuser
 COPY src/service/schemas/ src/service/schemas/
 COPY src/ui/ src/ui/
-COPY artifacts/zones.parquet artifacts/
+COPY artifacts/zones.parquet artifacts/charts.parquet artifacts/
 COPY .streamlit/config.toml .streamlit/
 USER appuser
 EXPOSE 8501

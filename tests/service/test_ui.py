@@ -1,8 +1,10 @@
+import json
 from collections.abc import Iterator
 from pathlib import Path
 from secrets import token_hex
 from typing import Any
 
+import pandas as pd
 import pytest
 import requests
 from fastapi.testclient import TestClient
@@ -35,6 +37,58 @@ def submit(ui: AppTest, password: str) -> None:
     ui.text_input[1].set_value(password)
     ui.form_submit_button[0].click().run()
     assert not ui.exception
+
+
+def test_chart_windows_match_all_prediction_zones() -> None:
+    artifacts = APP.parents[2] / "artifacts"
+    zones = pd.read_parquet(artifacts / "zones.parquet").set_index("zone_id")
+    candles = pd.read_parquet(artifacts / "charts.parquet")
+    assert not candles.duplicated(["zone_id", "time"]).any()
+    assert (candles["low"] <= candles[["open", "close"]].min(axis=1)).all()
+    assert (candles["high"] >= candles[["open", "close"]].max(axis=1)).all()
+    groups = candles.groupby("zone_id")
+    assert set(groups.groups) == set(zones.index)
+    last = groups.last().loc[zones.index]
+    assert (last["time"] == zones["formed_time"]).all()
+    assert (groups["time"].max().loc[zones.index] == zones["formed_time"]).all()
+    assert (last["box_hi"] > last["box_lo"]).all()
+    assert (groups["time"].min().loc[zones.index] < last["p1_time"]).all()
+    expected = last["box_lo"] + zones["close_pos"] * (last["box_hi"] - last["box_lo"])
+    pd.testing.assert_series_equal(last["close"], expected, check_names=False)
+
+
+def test_ui_chart_changes_before_prediction(ui: AppTest) -> None:
+    ui.segmented_control[0].set_value("Регистрация").run()
+    submit(ui, "example passphrase")
+    for symbol in ["CL", "ES"]:
+        ui.selectbox[1].select(symbol).run()
+        for zone in ui.selectbox[2].options[:2]:
+            ui.selectbox[2].select(zone).run()
+            assert not ui.exception and not ui.dataframe
+            (chart,) = ui.get("vega_lite_chart")
+            assert zone in chart.proto.alt
+            bars = pd.read_parquet(
+                APP.parents[2] / "artifacts/charts.parquet", filters=[("zone_id", "=", zone)]
+            )
+            hours = json.loads(chart.proto.spec)["encoding"]["x"]["scale"]["domain"]
+            assert hours == bars["time"].sort_values().dt.strftime("%d.%m %H:%M").tolist()
+    ui.button(key="predict").click().run()
+    assert len(ui.get("vega_lite_chart")) == 1
+    assert ui.dataframe[0].value["Зона"].tolist() == [ui.selectbox[2].value]
+
+
+def test_missing_candles_do_not_block_forecast(
+    ui: AppTest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def missing(zone_id: str) -> pd.DataFrame:
+        raise FileNotFoundError(zone_id)
+
+    monkeypatch.setattr("src.ui.chart.candles", missing)
+    ui.segmented_control[0].set_value("Регистрация").run()
+    submit(ui, "example passphrase")
+    assert any("нет часовых свечей" in caption.value for caption in ui.caption)
+    ui.button(key="predict").click().run()
+    assert not ui.exception and len(ui.dataframe[0].value) == 1
 
 
 def test_ui_register_predict_history_and_login(ui: AppTest) -> None:

@@ -39,7 +39,7 @@
 [data-testid="stMainBlockContainer"] h1:not(.intro h1) {
   font-size:clamp(26px,3vw,34px); letter-spacing:-.035em; padding:0 0 .25rem;
 }
-.st-key-controls, .st-key-recent, .st-key-history, .st-key-times, .st-key-model0,
+.st-key-controls, .st-key-candles, .st-key-recent, .st-key-history, .st-key-times, .st-key-model0,
 .st-key-model1, [data-testid="stMetric"] {
   background:white; border-radius:14px;
 }
