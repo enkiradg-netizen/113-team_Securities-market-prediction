@@ -96,60 +96,43 @@
 
 *Результат: готовый аналитический сервис для прогнозирования рынка фьючерсов США*
 
-## Установка:
-Нужен [uv](https://docs.astral.sh/uv/getting-started/installation/). Он сам поставит Python 3.13 и библиотеки тех же версий, что у всей команды. Из папки, куда хотите положить проект:
+## Запуск сервиса
+
+Выберите [Docker Compose](#docker-compose) для запуска всего сервиса или [Python и uv](#python-и-uv) для локальной разработки. Оба варианта используют модели из `artifacts/`. Команды ниже рассчитаны на Bash или Zsh.
+
+Если вы ещё не клонировали репозиторий, выполните
+
 ```bash
 git clone https://github.com/enkiradg-netizen/113-team_Securities-market-prediction.git
 cd 113-team_Securities-market-prediction
-uv sync --locked
-source .venv/bin/activate      # Windows: .venv\Scripts\activate
-cp .env.example .env           # Windows: copy .env.example .env
 ```
-Все команды ниже запускаются из корня проекта с активированным `.venv`.
 
-## Запуск сервиса
+Пока итоговый PR чекпойнта 4 открыт, после клонирования переключитесь на его ветку командой `git switch checkpoint_4`. После слияния запускайте сервис из `main`.
 
-### Настройка окружения
-
-Для запуска сервиса необходимы Docker и Docker Compose.
-
-Из корня репозитория создайте локальный файл настроек:
+Из корня проекта создайте `.env`, если его ещё нет. Существующие настройки сохранятся. Не добавляйте `.env` в Git.
 
 ```bash
-cp .env.example .env
+test -e .env || cp .env.example .env
 ```
 
-Если файл `.env` уже существует, не перезаписывайте его.
+### Docker Compose
 
-Сгенерируйте пароль PostgreSQL и секретный ключ JWT:
+Понадобятся Docker с Compose и OpenSSL для генерации секретов. Python и uv уже входят в образ приложения.
+
+При первом запуске сгенерируйте пароль PostgreSQL и ключ JWT. Сохраните первое значение в `POSTGRES_PASSWORD`, второе в `JWT_SECRET` в файле `.env`. При повторном запуске используйте прежние значения.
 
 ```bash
 openssl rand -hex 16
 openssl rand -hex 32
 ```
 
-Укажите полученные значения в `.env`:
-
-```dotenv
-POSTGRES_USER=apollo
-POSTGRES_PASSWORD=<сгенерированный пароль>
-POSTGRES_DB=apollo
-JWT_SECRET=<сгенерированный ключ>
-JWT_EXPIRE_MINUTES=60
-```
-
-При запуске через Docker Compose переменная `DATABASE_URL`
-формируется автоматически. Хост базы данных внутри Docker-сети — `db`.
-
-Файл `.env` содержит секреты и не должен попадать в Git.
-
-### Запуск Docker Compose
+Compose собирает `DATABASE_URL` из `POSTGRES_USER`, `POSTGRES_PASSWORD` и `POSTGRES_DB`. Внутри сети контейнеров адрес базы — `db:5432`. Запустите сборку и дождитесь готовности API.
 
 ```bash
 docker compose up --build -d --wait
 ```
 
-Docker Compose запускает три сервиса:
+Docker Compose запускает три сервиса.
 
 | Сервис | Назначение |
 |---|---|
@@ -164,18 +147,62 @@ Docker Compose запускает три сервиса:
 `artifacts/` и включаются в Docker-образ. Дополнительно скачивать
 исторические рыночные данные или обучать модели не требуется.
 
-Проверка состояния контейнеров:
+Проверьте состояние контейнеров.
 
 ```bash
 docker compose ps -a
 ```
 
-Ожидаемое состояние: `db` и `api` — healthy,
-`migrate` — Exited (0).
+У `db` и `api` должен быть статус `healthy`, у `migrate` — `Exited (0)`.
 
-Swagger UI доступен по адресу:
+#### Хранение данных и перезапуск
 
-http://127.0.0.1:8000/docs
+Данные PostgreSQL сохраняются в именованном Docker volume `db-data`.
+
+Чтобы остановить и удалить контейнеры с сохранением данных, выполните
+
+```bash
+docker compose down
+```
+
+Для повторного запуска выполните
+
+```bash
+docker compose up -d --wait
+```
+
+Пользователи и история прогнозов сохраняются после перезапуска.
+
+**Команда ниже удалит контейнеры и данные PostgreSQL этого проекта.** Используйте её только для полного сброса.
+
+```bash
+docker compose down -v
+```
+
+### Python и uv
+
+Установите [uv](https://docs.astral.sh/uv/getting-started/installation/). Он подберёт Python 3.13 и версии библиотек из `uv.lock`. Для сервиса нужна доступная база PostgreSQL. Можно использовать существующую пустую базу или [запустить PostgreSQL отдельно](docs/checkpoint_4.md#база-данных).
+
+```bash
+uv sync --locked
+```
+
+Укажите в `.env` адрес своей базы в формате `DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/dbname`. Если `JWT_SECRET` ещё не задан, сгенерируйте ключ и сохраните его в `.env`.
+
+```bash
+uv run --locked python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+Примените миграции и запустите API.
+
+```bash
+uv run --locked alembic upgrade head
+uv run --locked python -m uvicorn src.service.main:app --reload
+```
+
+## Проверка сервиса
+
+Откройте [Swagger UI](http://127.0.0.1:8000/docs) или выполните команды ниже в одном терминале из корня проекта. Если локальный сервер запущен на переднем плане, откройте второй терминал.
 
 ### Системные эндпоинты
 
@@ -186,18 +213,17 @@ curl -fsS http://127.0.0.1:8000/health
 
 `GET /info` возвращает описание сервиса и подключённых моделей.
 
-`GET /health` проверяет доступность моделей и PostgreSQL.
-При успешной проверке возвращается HTTP 200:
+`GET /health` проверяет ключ JWT, загрузку моделей и соединение с PostgreSQL. Успешный ответ имеет код `200`.
 
 ```json
 {"status":"ok"}
 ```
 
-При недоступности моделей или БД возвращается HTTP 503.
+Для этого запроса вход не нужен. Сервис вернёт `503`, если недоступна база или модели, а также если ключ JWT отсутствует или содержит меньше 32 байт без учёта пробелов по краям.
 
 ### Регистрация и авторизация
 
-Создайте тестового пользователя:
+Создайте тестового пользователя.
 
 ```bash
 DEMO_USER="demo-$(date +%s)"
@@ -210,7 +236,7 @@ curl -fsS http://127.0.0.1:8000/auth/register \
 
 При успешной регистрации возвращается HTTP 201.
 
-Получите JWT:
+При запуске через Docker Compose получите JWT так.
 
 ```bash
 TOKEN=$(curl -fsS http://127.0.0.1:8000/auth/token \
@@ -220,7 +246,16 @@ TOKEN=$(curl -fsS http://127.0.0.1:8000/auth/token \
   'import json, sys; print(json.load(sys.stdin)["access_token"])')
 ```
 
-Проверьте профиль пользователя:
+При локальном запуске через uv используйте эту команду для получения JWT.
+
+```bash
+TOKEN=$(curl -fsS http://127.0.0.1:8000/auth/token \
+  --data-urlencode "username=$DEMO_USER" \
+  --data-urlencode "password=$DEMO_PASSWORD" \
+  | uv run --locked python -c 'import json, sys; print(json.load(sys.stdin)["access_token"])')
+```
+
+Проверьте профиль пользователя.
 
 ```bash
 curl -fsS http://127.0.0.1:8000/auth/me \
@@ -236,7 +271,7 @@ curl -fsS http://127.0.0.1:8000/forward \
   -d '{"model_id":"logreg-v1","zone_id":"CL-202608302200"}'
 ```
 
-Ожидаемый ответ (вероятность округлена):
+Пример ответа с округлённой вероятностью.
 
 ```json
 {
@@ -254,90 +289,54 @@ curl -fsS http://127.0.0.1:8000/forward \
 
 ### История прогнозов и статистика
 
-Получение истории текущего пользователя:
+Запросите свою историю прогнозов.
 
 ```bash
 curl -fsS "http://127.0.0.1:8000/history?model_id=logreg-v1&limit=10&offset=0" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
-Получение общей статистики запросов:
+Посмотрите общую статистику запросов.
 
 ```bash
 curl -fsS http://127.0.0.1:8000/stats \
   -H "Authorization: Bearer $TOKEN"
 ```
 
-Удаление истории текущего пользователя:
+Следующая команда удалит всю историю текущего тестового пользователя.
 
 ```bash
 curl -fsS -X DELETE http://127.0.0.1:8000/history \
   -H "Authorization: Bearer $TOKEN"
 ```
 
-### Хранение данных и перезапуск
+## Тестирование
 
-Данные PostgreSQL сохраняются в именованном Docker volume `db-data`.
-
-Остановка и удаление контейнеров с сохранением данных:
-
-```bash
-docker compose down
-```
-
-Повторный запуск:
-
-```bash
-docker compose up -d --wait
-```
-
-Пользователи и история прогнозов сохраняются после перезапуска.
-
-Для полного удаления контейнеров и хранилища БД:
-
-```bash
-docker compose down -v
-```
-
-**Внимание:** последняя команда удаляет данные PostgreSQL.
-
-Миграции применяются автоматически контейнером `migrate`.
-При локальном запуске вне Docker их можно применить командой:
-
-```bash
-uv run --locked alembic upgrade head
-```
-
-Дополнительная информация приведена в разделе
-[База данных сервиса](#база-данных-сервиса).
-
-### Тестирование
-
-Для локального запуска тестов установите зависимости:
+Для запуска тестов нужны uv и отдельная тестовая БД. Установите зависимости.
 
 ```bash
 uv sync --locked
 ```
 
-Запустите отдельный тестовый PostgreSQL:
+Запустите отдельный тестовый PostgreSQL на порту 5434.
 
 ```bash
-docker run -d --rm --name apollo-dev-db \
-  -p 127.0.0.1:5433:5432 \
+docker run -d --rm --name apollo-test-db \
+  -p 127.0.0.1:5434:5432 \
   -e POSTGRES_USER=apollo \
   -e POSTGRES_PASSWORD=apollo \
   -e POSTGRES_DB=apollo \
   postgres:17
 ```
 
-Полный запуск тестов:
+Когда база будет готова, запустите все тесты.
 
 ```bash
-TEST_DATABASE_URL=postgresql+psycopg://apollo:apollo@localhost:5433/postgres \
+TEST_DATABASE_URL=postgresql+psycopg://apollo:apollo@localhost:5434/postgres \
 uv run --locked pytest -q
 ```
 
-Проверки качества кода:
+Проверьте код с помощью Ruff и mypy.
 
 ```bash
 uv run --locked ruff check
@@ -345,23 +344,18 @@ uv run --locked ruff format --check
 uv run --locked mypy
 ```
 
-После тестирования остановите тестовую БД:
+После тестирования остановите тестовую БД.
 
 ```bash
-docker stop apollo-dev-db
+docker stop apollo-test-db
 ```
 
-Подробная документация по API, моделям и авторизации:
-[docs/checkpoint_4.md](docs/checkpoint_4.md).
-
-## База данных сервиса:
-Сервису нужен PostgreSQL. Адрес задаётся в `.env` в строке `DATABASE_URL`, пример есть в `.env.example`. Таблицы создаёт Alembic, команда работает и на пустой базе:
-```bash
-uv run alembic upgrade head
-```
-Для входа задайте в `.env` случайный `JWT_SECRET` длиной от 32 байт. В [инструкции по запуску FastAPI](docs/checkpoint_4.md) есть команды для генерации ключа, запуска PostgreSQL и проверки сервиса через Swagger или curl. После регистрации получите JWT через `POST /auth/token`. Каждый успешный запрос к `POST /forward` добавляет прогноз в вашу историю.
+Подробнее об [API, моделях и авторизации](docs/checkpoint_4.md).
 
 ## Данные:
+
+Для работы со скриптами данных выполните `uv sync --locked` и активируйте окружение командой `source .venv/bin/activate` (в Windows — `.venv\Scripts\activate`).
+
 Готовые данные лежат на общем сетевом диске. Качать их из Massive заново не нужно. Логин выдаёт владелец диска, он же даёт доступ одним из двух способов:
 - **пароль.** Впишите логин в `.env` в строку `STORAGE_BOX`, пароль спросят один раз при запуске;
 - **файл-ключ.** Сохраните полученный файл, например как `~/.ssh/hse_disk`, выполните `chmod 600 ~/.ssh/hse_disk` и добавьте в `.env` строку `STORAGE_BOX_KEY=~/.ssh/hse_disk`. Тогда пароль не спрашивается. Файл-ключ никому не пересылайте и в Git не кладите.

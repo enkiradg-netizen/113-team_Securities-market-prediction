@@ -1,5 +1,7 @@
 from pathlib import Path
+from secrets import token_hex
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
@@ -8,6 +10,11 @@ from src.service.core.config import Settings, get_settings
 from src.service.main import create_app
 
 MODEL_DIR = Path(__file__).resolve().parents[2] / "artifacts"
+
+
+@pytest.fixture(autouse=True)
+def signing_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("JWT_SECRET", token_hex(32))
 
 
 def make_app(
@@ -60,6 +67,29 @@ def test_health(database_url: str) -> None:
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+
+
+def test_health_openapi_requires_ok_status() -> None:
+    schema = create_app().openapi()
+    success = schema["paths"]["/health"]["get"]["responses"]["200"]
+    ref = success["content"]["application/json"]["schema"]["$ref"]
+    model = schema["components"]["schemas"][ref.split("/")[-1]]
+    assert "status" in model["required"]
+    assert model["properties"]["status"]["const"] == "ok"
+
+
+@pytest.mark.parametrize("secret", [None, "too-short", " " * 32])
+def test_health_rejects_invalid_signing_key(
+    database_url: str, monkeypatch: pytest.MonkeyPatch, secret: str | None
+) -> None:
+    if secret is None:
+        monkeypatch.delenv("JWT_SECRET")
+    else:
+        monkeypatch.setenv("JWT_SECRET", secret)
+    with TestClient(make_app(database_url=database_url)) as client:
+        response = client.get("/health")
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Не настроен ключ JWT"
 
 
 def test_health_missing_database_url() -> None:

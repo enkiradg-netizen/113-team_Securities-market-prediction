@@ -4,10 +4,10 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from src.service.core.dependencies import get_predictor
+from src.service.core.dependencies import get_predictor, get_signing_key
 from src.service.db.session import get_session
 from src.service.ml.predictor import ZonePredictor
-from src.service.schemas.system import ServiceInfo
+from src.service.schemas.system import HealthResponse, ServiceInfo
 
 router = APIRouter(tags=["system"])
 
@@ -31,11 +31,10 @@ def info(
 
 @router.get(
     "/health",
-    responses={503: {"description": "Сервис недоступен"}},
+    summary="Проверить готовность авторизации, моделей и базы данных",
+    dependencies=[Depends(get_signing_key), Depends(get_predictor)],
+    responses={503: {"description": "Не настроен ключ JWT, недоступны модели или база данных"}},
 )
-def health(
-    predictor: Annotated[ZonePredictor, Depends(get_predictor)],
-    session: Annotated[Session, Depends(get_session)],
-) -> dict[str, str]:
+def health(session: Annotated[Session, Depends(get_session)]) -> HealthResponse:
     session.execute(text("SELECT 1"))
-    return {"status": "ok"}
+    return HealthResponse(status="ok")
