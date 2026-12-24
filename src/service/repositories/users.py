@@ -2,11 +2,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from src.service.core.errors import UserExistsError
 from src.service.db.models import User
-
-
-class UserExistsError(Exception):
-    """Пользователь с таким именем уже есть."""
 
 
 class UserRepository:

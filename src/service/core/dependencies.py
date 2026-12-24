@@ -15,6 +15,7 @@ from src.service.db.session import get_session
 from src.service.ml.predictor import ZonePredictor, load_predictor
 from src.service.repositories.history import HistoryRepository
 from src.service.repositories.stats import StatsRepository
+from src.service.repositories.users import UserRepository
 from src.service.schemas.user import CurrentUser
 from src.service.services.auth import UserStore
 
@@ -22,8 +23,8 @@ logger = logging.getLogger(__name__)
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/token")
 
 
-def get_users() -> UserStore:
-    raise HTTPException(status_code=503, detail="Хранилище пользователей ещё не подключено")
+def get_users(session: Annotated[Session, Depends(get_session)]) -> UserStore:
+    return UserRepository(session)
 
 
 def get_signing_key(settings: Annotated[Settings, Depends(get_settings)]) -> str:

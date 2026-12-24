@@ -22,17 +22,20 @@ def test_swagger_uses_token_endpoint_for_protected_routes() -> None:
     schema = create_app().openapi()
     scheme = schema["components"]["securitySchemes"]["OAuth2PasswordBearer"]
     assert scheme["flows"]["password"]["tokenUrl"] == "auth/token"
-    for path, method in [("/auth/me", "get"), ("/forward", "post")]:
+    for path, method in [
+        ("/auth/me", "get"),
+        ("/forward", "post"),
+        ("/history", "get"),
+        ("/history", "delete"),
+        ("/stats", "get"),
+    ]:
         assert schema["paths"][path][method]["security"] == [{"OAuth2PasswordBearer": []}]
 
 
-def test_default_app_does_not_create_temporary_accounts(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("DATABASE_URL", raising=False)
+def test_default_app_requires_database_for_registration_and_login(secret: str) -> None:
     with TestClient(create_app()) as client:
         assert client.post("/auth/register", json=CREDENTIALS).status_code == 503
+        assert client.post("/auth/token", data=CREDENTIALS).status_code == 503
 
 
 @pytest.fixture

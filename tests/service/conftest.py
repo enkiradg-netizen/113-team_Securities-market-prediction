@@ -44,11 +44,15 @@ def empty_database() -> Iterator[str]:
     admin = create_engine(server, isolation_level="AUTOCOMMIT")
     with admin.connect() as connection:
         connection.execute(text(f"CREATE DATABASE {name}"))
-    yield make_url(server).set(database=name).render_as_string(hide_password=False)
-    get_engine.cache_clear()
-    with admin.connect() as connection:
-        connection.execute(text(f"DROP DATABASE {name} WITH (FORCE)"))
-    admin.dispose()
+    url = make_url(server).set(database=name).render_as_string(hide_password=False)
+    try:
+        yield url
+    finally:
+        get_engine(url).dispose()
+        get_engine.cache_clear()
+        with admin.connect() as connection:
+            connection.execute(text(f"DROP DATABASE {name} WITH (FORCE)"))
+        admin.dispose()
 
 
 @pytest.fixture(scope="session")
@@ -76,10 +80,11 @@ def session(database_url: str) -> Iterator[Session]:
 
 
 @pytest.fixture
-def users(session: Session) -> list[CurrentUser]:
-    repository = UserRepository(session)
-    created = [repository.create(name, "not-a-real-hash") for name in ("anna", "boris")]
-    return [CurrentUser(id=user.id, username=user.username) for user in created]
+def users(database_url: str) -> list[CurrentUser]:
+    with Session(get_engine(database_url)) as session:
+        repository = UserRepository(session)
+        created = [repository.create(name, "not-a-real-hash") for name in ("anna", "boris")]
+        return [CurrentUser(id=user.id, username=user.username) for user in created]
 
 
 class FakePredictor:
