@@ -107,6 +107,253 @@ cp .env.example .env           # Windows: copy .env.example .env
 ```
 Все команды ниже запускаются из корня проекта с активированным `.venv`.
 
+## Запуск сервиса
+
+### Настройка окружения
+
+Для запуска сервиса необходимы Docker и Docker Compose.
+
+Из корня репозитория создайте локальный файл настроек:
+
+```bash
+cp .env.example .env
+```
+
+Если файл `.env` уже существует, не перезаписывайте его.
+
+Сгенерируйте пароль PostgreSQL и секретный ключ JWT:
+
+```bash
+openssl rand -hex 16
+openssl rand -hex 32
+```
+
+Укажите полученные значения в `.env`:
+
+```dotenv
+POSTGRES_USER=apollo
+POSTGRES_PASSWORD=<сгенерированный пароль>
+POSTGRES_DB=apollo
+JWT_SECRET=<сгенерированный ключ>
+JWT_EXPIRE_MINUTES=60
+```
+
+При запуске через Docker Compose переменная `DATABASE_URL`
+формируется автоматически. Хост базы данных внутри Docker-сети — `db`.
+
+Файл `.env` содержит секреты и не должен попадать в Git.
+
+### Запуск Docker Compose
+
+```bash
+docker compose up --build -d --wait
+```
+
+Docker Compose запускает три сервиса:
+
+| Сервис | Назначение |
+|---|---|
+| `db` | PostgreSQL 17 |
+| `migrate` | Автоматическое применение миграций Alembic |
+| `api` | FastAPI и ML-модели |
+
+Контейнер приложения запускается под непривилегированным
+пользователем `appuser`.
+
+Обученные модели и данные для inference находятся в каталоге
+`artifacts/` и включаются в Docker-образ. Дополнительно скачивать
+исторические рыночные данные или обучать модели не требуется.
+
+Проверка состояния контейнеров:
+
+```bash
+docker compose ps -a
+```
+
+Ожидаемое состояние: `db` и `api` — healthy,
+`migrate` — Exited (0).
+
+Swagger UI доступен по адресу:
+
+http://127.0.0.1:8000/docs
+
+### Системные эндпоинты
+
+```bash
+curl -fsS http://127.0.0.1:8000/info
+curl -fsS http://127.0.0.1:8000/health
+```
+
+`GET /info` возвращает описание сервиса и подключённых моделей.
+
+`GET /health` проверяет доступность моделей и PostgreSQL.
+При успешной проверке возвращается HTTP 200:
+
+```json
+{"status":"ok"}
+```
+
+При недоступности моделей или БД возвращается HTTP 503.
+
+### Регистрация и авторизация
+
+Создайте тестового пользователя:
+
+```bash
+DEMO_USER="demo-$(date +%s)"
+DEMO_PASSWORD="example passphrase"
+
+curl -fsS http://127.0.0.1:8000/auth/register \
+  -H 'Content-Type: application/json' \
+  -d "{\"username\":\"$DEMO_USER\",\"password\":\"$DEMO_PASSWORD\"}"
+```
+
+При успешной регистрации возвращается HTTP 201.
+
+Получите JWT:
+
+```bash
+TOKEN=$(curl -fsS http://127.0.0.1:8000/auth/token \
+  --data-urlencode "username=$DEMO_USER" \
+  --data-urlencode "password=$DEMO_PASSWORD" \
+  | docker compose exec -T api python -c \
+  'import json, sys; print(json.load(sys.stdin)["access_token"])')
+```
+
+Проверьте профиль пользователя:
+
+```bash
+curl -fsS http://127.0.0.1:8000/auth/me \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+### Получение прогноза
+
+```bash
+curl -fsS http://127.0.0.1:8000/forward \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"model_id":"logreg-v1","zone_id":"CL-202608302200"}'
+```
+
+Ожидаемый ответ (вероятность округлена):
+
+```json
+{
+  "model_id": "logreg-v1",
+  "zone_id": "CL-202608302200",
+  "symbol": "CL",
+  "direction": "long",
+  "probability_long": 0.8139
+}
+```
+
+Запрос без токена возвращает HTTP 401.
+Запрос с некорректными входными данными и действующим токеном
+возвращает HTTP 422.
+
+### История прогнозов и статистика
+
+Получение истории текущего пользователя:
+
+```bash
+curl -fsS "http://127.0.0.1:8000/history?model_id=logreg-v1&limit=10&offset=0" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Получение общей статистики запросов:
+
+```bash
+curl -fsS http://127.0.0.1:8000/stats \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Удаление истории текущего пользователя:
+
+```bash
+curl -fsS -X DELETE http://127.0.0.1:8000/history \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+### Хранение данных и перезапуск
+
+Данные PostgreSQL сохраняются в именованном Docker volume `db-data`.
+
+Остановка и удаление контейнеров с сохранением данных:
+
+```bash
+docker compose down
+```
+
+Повторный запуск:
+
+```bash
+docker compose up -d --wait
+```
+
+Пользователи и история прогнозов сохраняются после перезапуска.
+
+Для полного удаления контейнеров и хранилища БД:
+
+```bash
+docker compose down -v
+```
+
+**Внимание:** последняя команда удаляет данные PostgreSQL.
+
+Миграции применяются автоматически контейнером `migrate`.
+При локальном запуске вне Docker их можно применить командой:
+
+```bash
+uv run --locked alembic upgrade head
+```
+
+Дополнительная информация приведена в разделе
+[База данных сервиса](#база-данных-сервиса).
+
+### Тестирование
+
+Для локального запуска тестов установите зависимости:
+
+```bash
+uv sync --locked
+```
+
+Запустите отдельный тестовый PostgreSQL:
+
+```bash
+docker run -d --rm --name apollo-dev-db \
+  -p 127.0.0.1:5433:5432 \
+  -e POSTGRES_USER=apollo \
+  -e POSTGRES_PASSWORD=apollo \
+  -e POSTGRES_DB=apollo \
+  postgres:17
+```
+
+Полный запуск тестов:
+
+```bash
+TEST_DATABASE_URL=postgresql+psycopg://apollo:apollo@localhost:5433/postgres \
+uv run --locked pytest -q
+```
+
+Проверки качества кода:
+
+```bash
+uv run --locked ruff check
+uv run --locked ruff format --check
+uv run --locked mypy
+```
+
+После тестирования остановите тестовую БД:
+
+```bash
+docker stop apollo-dev-db
+```
+
+Подробная документация по API, моделям и авторизации:
+[docs/checkpoint_4.md](docs/checkpoint_4.md).
+
 ## База данных сервиса:
 Сервису нужен PostgreSQL. Адрес задаётся в `.env` в строке `DATABASE_URL`, пример есть в `.env.example`. Таблицы создаёт Alembic, команда работает и на пустой базе:
 ```bash
